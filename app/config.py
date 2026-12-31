@@ -33,6 +33,69 @@ class Settings(BaseSettings):
     web_search_max_results: int = 4
     serper_api_key: str = ""
 
+    # MySQL / MariaDB fallback database (Step 2)
+    mysql_url: str = ""
+    mysql_host: str = ""
+    mysql_port: int = 3306
+    mysql_user: str = ""
+    mysql_password: str = ""
+    mysql_database: str = ""
+    mysql_articles_table: str = "articles"
+    mysql_categories_table: str = "categories"
+    mysql_base_article_url: str = "https://rsamachar.com"
+    mysql_storage_base_url: str = ""
+    mysql_status_filter: str = ""
+    mysql_custom_query: str = ""
+    db_latest_max_age_days: int = 7
+
+    # Optional Laravel-style DB_* aliases
+    db_connection: str = ""
+    db_host: str = ""
+    db_port: int | None = None
+    db_database: str = ""
+    db_username: str = ""
+    db_password: str = ""
+
+    @property
+    def effective_mysql_host(self) -> str:
+        return self.mysql_host.strip() or self.db_host.strip()
+
+    @property
+    def effective_mysql_port(self) -> int:
+        if not self.mysql_host.strip() and self.db_port:
+            return int(self.db_port)
+        return int(self.mysql_port or 3306)
+
+    @property
+    def effective_mysql_user(self) -> str:
+        return self.mysql_user.strip() or self.db_username.strip()
+
+    @property
+    def effective_mysql_password(self) -> str:
+        return self.mysql_password or self.db_password
+
+    @property
+    def effective_mysql_database(self) -> str:
+        return self.mysql_database.strip() or self.db_database.strip()
+
+    @property
+    def is_mysql_configured(self) -> bool:
+        """Return True when MySQL URL or host+database+user credentials are set."""
+        if self.mysql_url.strip():
+            return True
+        if (
+            not self.mysql_host.strip()
+            and self.db_connection.strip()
+            and self.db_connection.strip().lower() not in {"mysql", "mariadb"}
+        ):
+            return False
+        return bool(self.effective_mysql_host and self.effective_mysql_database and self.effective_mysql_user)
+
+    @property
+    def is_serper_configured(self) -> bool:
+        """Return True when a Serper.dev Google Search API key is configured."""
+        return bool(self.serper_api_key.strip())
+
     llm_provider: Literal["auto", "anthropic", "openai", "gemini", "none"] = "auto"
     anthropic_base_url: str = "https://api.anthropic.com"
     anthropic_auth_token: str = ""

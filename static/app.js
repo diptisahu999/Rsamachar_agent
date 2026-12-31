@@ -26,6 +26,21 @@ let isSending = false;
 let activeStreamController = null;
 let activeStreamView = null;
 const DEFAULT_SEND_LABEL = "Send / खोजें";
+const LANG_STORAGE_KEY = "rsamachar_chat_lang";
+
+if (languageSelect) {
+  try {
+    const savedLang = localStorage.getItem(LANG_STORAGE_KEY);
+    if (savedLang && ["auto", "hi", "hinglish", "en"].includes(savedLang)) {
+      languageSelect.value = savedLang;
+    }
+    languageSelect.addEventListener("change", () => {
+      try {
+        localStorage.setItem(LANG_STORAGE_KEY, languageSelect.value);
+      } catch (_) {}
+    });
+  } catch (_) {}
+}
 
 function setBusyState(busy) {
   isSending = busy;
@@ -195,11 +210,13 @@ function appendMessage(role, text, articles = [], meta = "") {
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
+const THINKING_HTML = `<span class="thinking-dots"><span></span><span></span><span></span></span><span class="thinking-text">Thinking...</span>`;
+
 function appendTypingIndicator() {
   const row = document.createElement("div");
   row.className = "msg-row assistant";
   row.id = "typingRow";
-  row.innerHTML = `<div class="msg-bubble typing-indicator"><span></span><span></span><span></span></div>`;
+  row.innerHTML = `<div class="msg-bubble typing-indicator">${THINKING_HTML}</div>`;
   chatMessages.appendChild(row);
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -214,15 +231,16 @@ function createStreamingMessage() {
   row.className = "msg-row assistant";
 
   const bubble = document.createElement("div");
-  bubble.className = "msg-bubble streaming-cursor";
+  bubble.className = "msg-bubble typing-indicator";
+  bubble.innerHTML = THINKING_HTML;
   row.appendChild(bubble);
-
-  const cardsContainer = document.createElement("div");
-  row.appendChild(cardsContainer);
 
   const metaEl = document.createElement("div");
   metaEl.className = "msg-meta";
   row.appendChild(metaEl);
+
+  const cardsContainer = document.createElement("div");
+  row.appendChild(cardsContainer);
 
   chatMessages.appendChild(row);
   chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -233,9 +251,15 @@ function createStreamingMessage() {
   let pendingMeta = "";
   let pendingCards = [];
   let onDrainComplete = null;
+  let startedText = false;
 
   const timer = setInterval(() => {
     if (pendingQueue.length > 0) {
+      if (!startedText) {
+        startedText = true;
+        bubble.classList.remove("typing-indicator");
+        bubble.classList.add("streaming-cursor");
+      }
       // Reveal 3 chars per tick (~150 chars/sec) so bursts still animate smoothly.
       const step = pendingQueue.length > 180 ? 8 : 3;
       displayedText += pendingQueue.slice(0, step);
@@ -244,7 +268,10 @@ function createStreamingMessage() {
       chatMessages.scrollTop = chatMessages.scrollHeight;
     } else if (streamEnded) {
       clearInterval(timer);
-      bubble.classList.remove("streaming-cursor");
+      bubble.classList.remove("typing-indicator", "streaming-cursor");
+      if (!startedText) {
+        bubble.textContent = "";
+      }
       if (pendingMeta) {
         const span = document.createElement("span");
         span.textContent = pendingMeta;
@@ -280,7 +307,11 @@ function createStreamingMessage() {
       pendingMeta = meta || "";
       streamEnded = true;
       return new Promise((resolve) => {
-        if (!pendingQueue.length && !bubble.classList.contains("streaming-cursor")) {
+        if (
+          !pendingQueue.length &&
+          !bubble.classList.contains("streaming-cursor") &&
+          !bubble.classList.contains("typing-indicator")
+        ) {
           resolve();
         } else {
           onDrainComplete = resolve;
@@ -289,7 +320,7 @@ function createStreamingMessage() {
     },
     cancel() {
       clearInterval(timer);
-      bubble.classList.remove("streaming-cursor");
+      bubble.classList.remove("typing-indicator", "streaming-cursor");
       if (onDrainComplete) onDrainComplete();
     },
   };
@@ -379,8 +410,18 @@ async function sendMessage(text) {
     history.push({ role: "user", content: trimmed });
     history.push({ role: "assistant", content: fullReply });
 
+    const sourceLabels = {
+      api: "API",
+      database: "Database",
+      google_search: "Google Search",
+      sample_fallback: "Sample Fallback",
+      none: "None",
+    };
+    const tierLabel = finalMeta && finalMeta.data_tier
+      ? (sourceLabels[finalMeta.data_tier] || finalMeta.data_tier)
+      : "";
     const metaStr = finalMeta
-      ? `Mode: ${finalMeta.mode} • Intent: ${finalMeta.intent} • Lang: ${finalMeta.detected_language}`
+      ? `${tierLabel ? `Source: ${tierLabel} • ` : ""}Mode: ${finalMeta.mode} • Intent: ${finalMeta.intent} • Lang: ${finalMeta.detected_language}`
       : "";
     await streamView.finish(metaStr);
     renderSuggestions((finalMeta && finalMeta.suggestions) || []);

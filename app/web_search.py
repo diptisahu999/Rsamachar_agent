@@ -1,4 +1,4 @@
-"""Web search fallback using Google News RSS, Bing News RSS, and optional Serper Google API."""
+"""Google Search fallback using Serper.dev Google Search API only."""
 
 from __future__ import annotations
 
@@ -27,18 +27,18 @@ _BOT_GATE_MARKERS = ("captcha", "cf-turnstile", "hcaptcha", "recaptcha", "verify
 
 @dataclass
 class WebSearchResult:
-    """Single live web/news search result."""
+    """Single live Google Search result."""
 
     title: str
     url: str
     snippet: str
-    source: str = "Google News"
+    source: str = "Google Search"
     published_at: str = ""
     page_excerpt: str = ""
 
 
 def _unwrap_bing_url(url: str) -> str:
-    """Extract the real publisher URL if Bing RSS wrapped it in apiclick.aspx."""
+    """Extract the real publisher URL if an aggregator wrapped it."""
     try:
         parsed = urlparse(url)
         if "bing.com" in parsed.netloc and "apiclick" in parsed.path:
@@ -79,7 +79,6 @@ def parse_rss_items(xml_text: str, default_source: str = "Google News", max_resu
         if not title or not link:
             continue
         snippet = desc or ""
-        # Remove duplicated title prefix that RSS aggregators often repeat in description.
         if snippet.lower().startswith(title.lower()):
             snippet = snippet[len(title) :].strip(" -:|,")
         if not snippet:
@@ -103,14 +102,27 @@ def parse_rss_items(xml_text: str, default_source: str = "Google News", max_resu
 
 
 class WebSearchService:
-    """Searches live web/news sources when no Rsamachar article matches."""
+    """Searches Google via Serper.dev Google Search API when API and Database return no data."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    SERPER_ENDPOINT = "https://google.serper.dev/search"
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.settings = settings or get_settings()
+        self._transport = transport
+        self.last_error: str | None = None
+
+    @property
+    def is_configured(self) -> bool:
+        """Return True when Serper.dev API key is present."""
+        return bool(self.settings.serper_api_key.strip())
 
     @staticmethod
     def _normalize_web_query(query: str) -> str:
-        """Fix common typos and expand Hinglish category terms for better web search results."""
+        """Fix common typos and expand Hinglish category terms for better Google Search results."""
         cleaned = _PRICE_TYPO_RE.sub(r"\1 price", query.strip())
         low = cleaned.lower()
         hinglish_web_map = {
@@ -129,35 +141,29 @@ class WebSearchService:
         language: LanguageCode = "en",
         max_results: int | None = None,
     ) -> list[WebSearchResult]:
-        """Search Serper (if configured), otherwise Bing News RSS -> Google News RSS."""
+        """Search Google strictly using the Serper.dev Google Search API."""
         limit = max_results or self.settings.web_search_max_results
         cleaned = self._normalize_web_query(query)
         if not cleaned:
             return []
 
-        results: list[WebSearchResult] = []
-        if self.settings.serper_api_key.strip():
-            results = await self._search_serper(cleaned, limit)
+        if not self.is_configured:
+            self.last_error = "SERPER_API_KEY is not configured"
+            logger.warning("Serper Google Search skipped: SERPER_API_KEY is not set.")
+            return []
 
-        if not results:
-            # Prefer Bing News RSS first because its descriptions include actual article excerpts
-            # and direct publisher URLs; fall back to Google News RSS if empty.
-            results = await self._search_bing_news_rss(cleaned, max_results=limit)
-
-        if not results:
-            results = await self._search_google_news_rss(cleaned, language=language, max_results=limit)
-
+        results = await self._search_serper(cleaned, language=language, max_results=limit)
         if results and not any(_RATE_SIGNAL_RE.search(r.snippet) for r in results):
             await self._enrich_with_page_excerpts(results[:2], cleaned)
 
         return results
 
     async def _enrich_with_page_excerpts(self, results: list[WebSearchResult], query: str) -> None:
-        """Fetch top direct publisher pages briefly to extract actual figures/prices if RSS lacked them."""
+        """Fetch top direct publisher pages briefly to extract figures/prices if snippets lacked them."""
         query_words = {w.lower() for w in re.findall(r"[a-zA-Z0-9\u0900-\u097F]+", query) if len(w) >= 3}
 
         async def fetch_one(res: WebSearchResult) -> None:
-            if "news.google.com" in res.url:
+            if not res.url or "news.google.com" in res.url:
                 return
             try:
                 async with httpx.AsyncClient(
@@ -197,25 +203,37 @@ class WebSearchService:
 
         await asyncio.gather(*(fetch_one(r) for r in results), return_exceptions=True)
 
-    async def _search_serper(self, query: str, max_results: int) -> list[WebSearchResult]:
-        """Query Google Search via Serper.dev when SERPER_API_KEY is configured."""
+    async def _search_serper(
+        self,
+        query: str,
+        language: LanguageCode = "en",
+        max_results: int = 4,
+    ) -> list[WebSearchResult]:
+        """Query Google Search via Serper.dev using SERPER_API_KEY."""
+        hl = "hi" if language == "hi" else "en"
         try:
-            async with httpx.AsyncClient(timeout=self.settings.request_timeout_seconds) as client:
+            async with httpx.AsyncClient(
+                timeout=self.settings.request_timeout_seconds,
+                transport=self._transport,
+            ) as client:
                 resp = await client.post(
-                    "https://google.serper.dev/search",
+                    self.SERPER_ENDPOINT,
                     headers={
                         "X-API-KEY": self.settings.serper_api_key.strip(),
                         "Content-Type": "application/json",
                     },
-                    json={"q": query, "gl": "in", "num": max_results},
+                    json={"q": query, "gl": "in", "hl": hl, "num": max_results},
                 )
                 resp.raise_for_status()
                 data = resp.json()
         except Exception as exc:
-            logger.warning("Serper web search failed: %s", exc)
+            self.last_error = str(exc)
+            logger.warning("Serper Google Search failed: %s", exc)
             return []
 
+        self.last_error = None
         results: list[WebSearchResult] = []
+
         answer_box = data.get("answerBox") or {}
         if isinstance(answer_box, dict) and (answer_box.get("answer") or answer_box.get("snippet")):
             results.append(
@@ -227,58 +245,40 @@ class WebSearchService:
                 )
             )
 
+        knowledge_graph = data.get("knowledgeGraph") or {}
+        if isinstance(knowledge_graph, dict) and knowledge_graph.get("description") and len(results) < max_results:
+            kg_title = str(knowledge_graph.get("title") or query)
+            kg_desc = str(knowledge_graph.get("description") or "").strip()
+            kg_url = str(knowledge_graph.get("website") or knowledge_graph.get("descriptionLink") or "")
+            if kg_desc and kg_url:
+                results.append(
+                    WebSearchResult(
+                        title=kg_title,
+                        url=kg_url,
+                        snippet=kg_desc,
+                        source="Google Knowledge Graph",
+                    )
+                )
+
         for item in data.get("organic", []):
             if len(results) >= max_results:
                 break
             title = str(item.get("title") or "").strip()
             link = str(item.get("link") or "").strip()
             snippet = str(item.get("snippet") or "").strip()
+            pub_date = str(item.get("date") or "").strip()
             if title and link:
-                results.append(WebSearchResult(title=title, url=link, snippet=snippet or title, source="Google Search"))
-        return results
-
-    async def _search_google_news_rss(
-        self,
-        query: str,
-        language: LanguageCode,
-        max_results: int,
-    ) -> list[WebSearchResult]:
-        """Fetch live Google News RSS items for the query (India locale)."""
-        hl = "hi" if language == "hi" else "en-IN"
-        ceid = "IN:hi" if language == "hi" else "IN:en"
-        try:
-            async with httpx.AsyncClient(
-                timeout=self.settings.request_timeout_seconds,
-                follow_redirects=True,
-                headers={"User-Agent": "RsamacharChatbot/1.0"},
-            ) as client:
-                resp = await client.get(
-                    "https://news.google.com/rss/search",
-                    params={"q": query, "hl": hl, "gl": "IN", "ceid": ceid},
+                results.append(
+                    WebSearchResult(
+                        title=title,
+                        url=link,
+                        snippet=snippet or title,
+                        source="Google Search",
+                        published_at=pub_date,
+                    )
                 )
-                resp.raise_for_status()
-                return parse_rss_items(resp.text, default_source="Google News", max_results=max_results)
-        except Exception as exc:
-            logger.warning("Google News RSS search failed: %s", exc)
-            return []
 
-    async def _search_bing_news_rss(self, query: str, max_results: int) -> list[WebSearchResult]:
-        """Fallback live Bing News RSS search."""
-        try:
-            async with httpx.AsyncClient(
-                timeout=self.settings.request_timeout_seconds,
-                follow_redirects=True,
-                headers={"User-Agent": "RsamacharChatbot/1.0"},
-            ) as client:
-                resp = await client.get(
-                    "https://www.bing.com/news/search",
-                    params={"q": query, "format": "rss", "mkt": "en-IN"},
-                )
-                resp.raise_for_status()
-                return parse_rss_items(resp.text, default_source="Web News", max_results=max_results)
-        except Exception as exc:
-            logger.warning("Bing News RSS search failed: %s", exc)
-            return []
+        return results[:max_results]
 
     @staticmethod
     def to_articles(results: list[WebSearchResult]) -> list[Article]:
@@ -322,7 +322,7 @@ class WebSearchService:
 
     @staticmethod
     def format_fallback_reply(query: str, results: list[WebSearchResult], language: LanguageCode) -> str:
-        """Format live web search results cleanly without internal fallback phrasing."""
+        """Format live Google Search results cleanly."""
         header = {
             "hi": f"'{query}' से जुड़ी ताज़ा जानकारी:",
             "hinglish": f"'{query}' se judi taaza jaankari:",

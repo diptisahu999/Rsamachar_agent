@@ -14,6 +14,7 @@ from app.web_search import WebSearchResult, WebSearchService
 def _make_test_client() -> TestClient:
     sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
     settings = Settings(
+        _env_file=None,
         rsamachar_api_url="http://127.0.0.1:9/unreachable",
         sample_articles_path=sample_path,
         llm_provider="none",
@@ -91,6 +92,7 @@ def test_web_ui_and_widget_served():
 def test_chat_uses_llm_fallback_when_no_article_matches():
     sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
     settings = Settings(
+        _env_file=None,
         rsamachar_api_url="http://127.0.0.1:9/unreachable",
         sample_articles_path=sample_path,
         llm_provider="anthropic",
@@ -120,6 +122,7 @@ def test_chat_uses_llm_fallback_when_no_article_matches():
 def test_chat_uses_web_search_and_llm_when_no_article_matches():
     sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
     settings = Settings(
+        _env_file=None,
         rsamachar_api_url="http://127.0.0.1:9/unreachable",
         sample_articles_path=sample_path,
         llm_provider="anthropic",
@@ -177,6 +180,7 @@ def test_chat_uses_rsamachar_remote_search_without_calling_llm():
 
     sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
     settings = Settings(
+        _env_file=None,
         rsamachar_api_url="http://127.0.0.1:9/unreachable",
         sample_articles_path=sample_path,
         llm_provider="anthropic",
@@ -217,3 +221,113 @@ def test_chat_uses_rsamachar_remote_search_without_calling_llm():
         assert data["mode"] == "rsamachar-api"
         assert data["articles"][0]["id"] == 6015
         assert "जानसेन" in data["reply"]
+
+
+def test_chat_falls_back_from_api_to_database_before_google_search():
+    from app.article_service import normalize_article
+    from app.database_service import DatabaseService
+
+    sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
+    settings = Settings(
+        _env_file=None,
+        rsamachar_api_url="http://127.0.0.1:9/unreachable",
+        sample_articles_path=sample_path,
+        llm_provider="none",
+        enable_web_search=True,
+        serper_api_key="serper-key",
+        request_timeout_seconds=0.2,
+    )
+
+    class StubDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def get_articles(self, **kwargs):
+            return []
+
+        async def search_articles(self, query: str, **kwargs):
+            return [
+                normalize_article(
+                    {
+                        "id": 9001,
+                        "title": "Metro Phase 2 Approved in Patna",
+                        "description": "<p>Patna Metro Phase 2 corridor received cabinet approval.</p>",
+                        "full_url": "https://rsamachar.com/national/news/patna-metro-phase-2",
+                        "category": {"name": "राष्ट्रीय", "slug": "national"},
+                    }
+                )
+            ]
+
+    class FailIfGoogleCalled(WebSearchService):
+        async def search(self, *args, **kwargs):
+            raise AssertionError("Google Search should NOT be called when MySQL database returns matching articles")
+
+    app = create_app(
+        settings=settings,
+        article_service=ArticleService(settings),
+        llm_service=LLMService(settings),
+        database_service=StubDB(settings),
+        web_search_service=FailIfGoogleCalled(settings),
+    )
+    with TestClient(app) as client:
+        res = client.post("/api/chat", json={"message": "Patna Metro Phase 2 news"})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["source"] == "mysql_db"
+        assert data["data_tier"] == "database"
+        assert data["mode"] == "mysql-db"
+        assert data["articles"][0]["id"] == 9001
+        assert "Patna Metro" in data["reply"]
+
+
+def test_chat_explicit_language_override_translates_article_via_llm():
+    from app.article_service import normalize_article
+
+    sample_path = Path(__file__).resolve().parent.parent / "data" / "sample_articles.json"
+    settings = Settings(
+        _env_file=None,
+        rsamachar_api_url="http://127.0.0.1:9/unreachable",
+        sample_articles_path=sample_path,
+        llm_provider="anthropic",
+        anthropic_auth_token="sk-test",
+        enable_web_search=False,
+        request_timeout_seconds=0.2,
+    )
+
+    class StubArticleService(ArticleService):
+        async def search_remote(self, search: str, limit: int = 10, offset: int = 0):
+            return [
+                normalize_article(
+                    {
+                        "id": 6051,
+                        "title": "पुणे बैंक में 92 करोड़ का साइबर फ्रॉड",
+                        "description": "<p>बीसीसीआई से जुड़े मामले की जांच जारी है।</p>",
+                        "full_url": "https://rsamachar.com/crime-kanun/news/pune-bank-cyber-fraud",
+                        "category": {"name": "क्राइम-कानून", "slug": "crime-kanun"},
+                    }
+                )
+            ]
+
+    class StubLLM(LLMService):
+        async def _call_anthropic(self, system_prompt, user_prompt, history, transport=None):
+            assert "ONLY in clear, concise English" in system_prompt
+            return "Investigation is underway in the Pune bank Rs 92 crore cyber fraud case linked to BCCI."
+
+    app = create_app(
+        settings=settings,
+        article_service=StubArticleService(settings),
+        llm_service=StubLLM(settings),
+    )
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/chat",
+            json={"message": "BCCI 92 crore cyber fraud", "language": "en"},
+        )
+        assert res.status_code == 200
+        data = res.json()
+        assert data["detected_language"] == "en"
+        assert data["mode"] == "anthropic"
+        assert "92 crore" in data["reply"]
+
+

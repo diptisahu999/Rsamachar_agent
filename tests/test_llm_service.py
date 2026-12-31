@@ -61,14 +61,15 @@ def test_generate_answer_general_fallback_when_no_articles():
     class FakeLLM(LLMService):
         async def _call_anthropic(self, system_prompt, user_prompt, history, transport=None):
             assert "today gold price" in user_prompt
-            return "Gold prices vary daily by city; check MCX or local jewellers."
+            assert "Never say 'I don't have access to live, real-time updates'" in system_prompt
+            return "You can check MCX or local jewellers for daily gold rates, or ask me about Rsamachar business news."
 
     svc = FakeLLM(Settings(llm_provider="anthropic", anthropic_auth_token="sk-test-token"))
     result = asyncio.run(svc.generate_answer("today gold price", [], "en"))
     assert result is not None
     reply, provider = result
     assert provider == "anthropic"
-    assert "Gold prices" in reply
+    assert "Rsamachar" in reply
 
 
 def test_stream_anthropic_parses_sse_deltas():

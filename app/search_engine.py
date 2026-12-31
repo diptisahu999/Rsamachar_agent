@@ -109,26 +109,31 @@ _STOPWORDS = {
     "why", "how", "about", "tell", "me", "give", "show", "find", "news", "latest", "today",
     "a", "an", "in", "on", "at", "for", "of", "to", "from", "with", "by", "and", "or", "any",
     "please", "can", "you", "do", "does", "did", "have", "has", "article", "articles", "update",
-    "updates", "headline", "headlines", "new", "stay",
+    "updates", "headline", "headlines", "new", "stay", "lateast",
+    "so", "then", "just", "well", "okay", "ok", "very", "really", "actually", "basically",
     # Hinglish
-    "kya", "kaun", "kab", "kahan", "kaise", "kyu", "kyun", "kitna", "kitne", "kitni", "batao",
-    "bataye", "bataiye", "dikhao", "dikhaye", "sunao", "hai", "hain", "tha", "the", "thi", "hua",
+    "kya", "kiya", "kaun", "kab", "kahan", "kaise", "kyu", "kyun", "kitna", "kitne", "kitni", "batao",
+    "bataye", "bataiye", "dikhao", "dikhaye", "sunao", "hai", "hain", "he", "tha", "the", "thi", "hua",
     "hui", "hue", "mein", "me", "par", "pe", "ko", "ka", "ki", "ke", "se", "aur", "ya", "koi",
-    "khabar", "khabre", "khabren", "samachar", "aaj", "taza", "taaza", "baare", "bare", "wala",
+    "khabar", "khabre", "khabren", "samachar", "aaj", "taza", "taaza", "taja", "baare", "bare", "wala",
     "wali", "wale", "mile", "mila", "mili", "huaa", "nayi", "naya", "naye",
+    "mujhe", "mujhko", "chahiye", "chaiye", "chahie", "dijiye", "kal", "parso", "parson", "paso",
+    "yesterday",
     # Hindi
     "क्या", "कौन", "कब", "कहाँ", "कहां", "कैसे", "क्यों", "कितना", "कितने", "कितनी", "बताओ",
     "बताएं", "बताइए", "दिखाओ", "है", "हैं", "था", "थे", "थी", "हुआ", "हुई", "हुए", "में", "पर",
     "को", "का", "की", "के", "से", "और", "या", "कोई", "खबर", "खबरें", "समाचार", "आज", "ताजा",
-    "ताज़ा", "बारे", "वाला", "वाली", "वाले", "पर", "ने", "लिए", "इस", "उस", "से", "तथा",
+    "ताज़ा", "कल", "परसों", "मुझे", "चाहिए", "दीजिए", "बारे", "वाला", "वाली", "वाले", "पर", "ने", "लिए", "इस", "उस", "से", "तथा",
 }
 
 _HINGLISH_MARKERS = {
-    "kya", "kaun", "kab", "kahan", "kaise", "kyun", "kyu", "kitna", "kitne", "kitni", "batao",
+    "kya", "kiya", "kaun", "kab", "kahan", "kaise", "kyun", "kyu", "kitna", "kitne", "kitni", "batao",
     "bataye", "bataiye", "dikhao", "hai", "hain", "hua", "hui", "mein", "khabar", "khabre",
-    "khabren", "samachar", "taza", "taaza", "aaj", "jeeta", "jita", "chala", "chali", "raha",
+    "khabren", "samachar", "taza", "taaza", "taja", "aaj", "jeeta", "jita", "chala", "chali", "raha",
     "rahi", "rahe", "milega", "milegi", "karo", "baare", "siyasat", "manoranjan", "desh",
     "kanoon", "kanun", "sansad", "sarkar", "chunav",
+    "mujhe", "mujhko", "chahiye", "chaiye", "chahie", "dijiye", "kal", "parso", "parson", "paso",
+    "nahi", "nhi", "abhi", "kuch",
 }
 
 # Bilingual and Hinglish concept expansion dictionary.
@@ -187,9 +192,18 @@ _CONCEPT_EXPANSIONS: dict[str, list[str]] = {
     "bank": ["बैंक", "खाते", "खातों"],
     "bcci": ["bcci", "बीसीसीआई"],
     "pune": ["पुणे"],
-    "court": ["कोर्ट", "अदालत", "फैसला"],
+    "court": ["कोर्ट", "कोर्ट्स", "अदालत", "फैसला", "न्यायालय"],
+    "courts": ["कोर्ट", "कोर्ट्स", "अदालत", "फैसला", "न्यायालय"],
+    "ruling": ["फैसला", "फैसले", "आदेश", "निर्णय", "कोर्ट"],
+    "rulings": ["फैसला", "फैसले", "आदेश", "निर्णय", "कोर्ट"],
+    "judgment": ["फैसला", "फैसले", "आदेश", "निर्णय"],
+    "judgement": ["फैसला", "फैसले", "आदेश", "निर्णय"],
+    "decision": ["फैसला", "निर्णय", "आदेश"],
+    "order": ["आदेश", "फैसला", "निर्देश"],
+    "supreme": ["सुप्रीम", "सुप्रीम कोर्ट"],
+    "bail": ["जमानत"],
     "high": ["हाई"],
-    "verdict": ["फैसला", "आदेश", "निर्णय"],
+    "verdict": ["फैसला", "फैसले", "आदेश", "निर्णय"],
     "calcutta": ["कलकत्ता", "हाई कोर्ट"],
     "kolkata": ["कलकत्ता", "हाई कोर्ट"],
     "divorce": ["तलाक", "वैवाहिक", "पत्नी", "पति"],
@@ -274,12 +288,23 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "क्राइम": "crime-kanun",
     "कानून": "crime-kanun",
     "क्राइम-कानून": "crime-kanun",
-    "dharm": "dharm-samaj",
-    "dharm-samaj": "dharm-samaj",
-    "धर्म": "dharm-samaj",
-    "धर्म-समाज": "dharm-samaj",
-    "lifestyle": "lifestyle",
-    "लाइफस्टाइल": "lifestyle",
+    "dharm": "religion",
+    "dharm-samaj": "religion",
+    "धर्म": "religion",
+    "धर्म-समाज": "religion",
+    "religion": "religion",
+    "lifestyle": "life-style",
+    "life-style": "life-style",
+    "लाइफस्टाइल": "life-style",
+    "yog": "yog",
+    "yoga": "yog",
+    "योग": "yog",
+    "literature": "literature-world",
+    "literature-world": "literature-world",
+    "साहित्य": "literature-world",
+    "rashifal": "rashifal",
+    "horoscope": "rashifal",
+    "राशिफल": "rashifal",
 }
 
 CATEGORY_DISPLAY_NAMES: dict[str, str] = {
@@ -290,8 +315,13 @@ CATEGORY_DISPLAY_NAMES: dict[str, str] = {
     "politics": "सियासत",
     "business": "बिजनेस",
     "crime-kanun": "क्राइम-कानून",
+    "religion": "धर्म-समाज",
     "dharm-samaj": "धर्म-समाज",
+    "life-style": "लाइफस्टाइल",
     "lifestyle": "लाइफस्टाइल",
+    "yog": "योग",
+    "literature-world": "साहित्य",
+    "rashifal": "राशिफल",
 }
 
 
@@ -417,7 +447,7 @@ def _extract_keywords(query: str) -> list[str]:
         if norm_tok != tok and norm_tok not in seen:
             keywords.append(norm_tok)
             seen.add(norm_tok)
-        for expansion in _CONCEPT_EXPANSIONS.get(tok, []):
+        for expansion in _CONCEPT_EXPANSIONS.get(tok) or _CONCEPT_EXPANSIONS.get(tok.rstrip("s"), []):
             exp_low = expansion.lower()
             if exp_low not in seen:
                 keywords.append(exp_low)
@@ -462,11 +492,16 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
         if not meaningful:
             return "category", resolved_cat
 
-    # Check if user is purely asking for breaking news or live updates
-    if any(w in tokens for w in {"breaking", "ब्रेकिंग"}) and len(meaningful) <= 2:
+    # Check if user is purely asking for breaking news or live updates (including common typos like brenking/breking)
+    breaking_words = {"breaking", "brenking", "breking", "braking", "ब्रेकिंग"}
+    is_breaking_query = any(
+        w in breaking_words or (len(w) >= 6 and SequenceMatcher(None, w, "breaking").ratio() >= 0.78)
+        for w in tokens
+    )
+    if is_breaking_query and len(meaningful) <= 2:
         return "breaking", category_filter
 
-    if any(w in tokens for w in {"live", "लाइव"}) and len(meaningful) <= 2:
+    if any(w in tokens for w in {"live", "laiv", "लाइव"}) and len(meaningful) <= 2:
         return "live", category_filter
 
     # Check if query is a pure category browse request (e.g., "politics news", "मनोरंजन की खबरें")
@@ -476,17 +511,30 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
             matched_cat = _CATEGORY_ALIASES[tok]
             break
     if matched_cat and len(meaningful) <= 2:
+        # Preserve an explicit category_filter slug passed by the UI/caller when present.
+        if category_filter and category_filter.strip():
+            return "category", category_filter.strip().lower()
         return "category", matched_cat
 
     # General latest headlines request
     latest_phrases = {
-        "latest", "headlines", "headline", "top", "all", "today", "aaj", "taza", "taaza",
-        "ताजा", "ताज़ा", "मुख्य", "सभी", "सारी",
+        "latest", "lateast", "headlines", "headline", "top", "all", "today", "aaj", "taza", "taaza", "taja",
+        "kal", "parso", "parson", "paso", "yesterday",
+        "ताजा", "ताज़ा", "कल", "परसों", "मुख्य", "सभी", "सारी",
     }
     if not meaningful or (len(meaningful) <= 2 and all(t in latest_phrases for t in meaningful)):
         return "latest", category_filter
 
     return "search", category_filter
+
+
+def _term_in_text(term: str, text: str) -> bool:
+    """Match short ASCII terms on word boundaries so 'ai' never matches 'hai' or 'so' -> 'some'."""
+    if not term or not text:
+        return False
+    if term.isascii() and len(term) <= 3:
+        return bool(re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text))
+    return term in text
 
 
 def _char_wb_ngrams(text: str, min_n: int = 3, max_n: int = 5) -> Counter[str]:
@@ -653,7 +701,7 @@ class ArticleSearchEngine:
             norm_tok = normalize_latin_query(tok)
             if norm_tok != tok:
                 group.append(norm_tok)
-            for exp in _CONCEPT_EXPANSIONS.get(tok, []):
+            for exp in _CONCEPT_EXPANSIONS.get(tok) or _CONCEPT_EXPANSIONS.get(tok.rstrip("s"), []):
                 exp_low = exp.lower()
                 if exp_low not in group:
                     group.append(exp_low)
@@ -673,10 +721,10 @@ class ArticleSearchEngine:
             # Exact and expanded keyword matches
             matched_keywords = 0
             for kw in keywords:
-                if kw in title_low or kw in item.roman_title:
+                if _term_in_text(kw, title_low) or _term_in_text(kw, item.roman_title):
                     score += 1.6
                     matched_keywords += 1
-                elif kw in body_low or kw in item.roman_blob:
+                elif _term_in_text(kw, body_low) or _term_in_text(kw, item.roman_blob):
                     score += 0.7
                     matched_keywords += 1
 
@@ -686,8 +734,8 @@ class ArticleSearchEngine:
             for idx_grp, group in enumerate(concept_groups):
                 tok = raw_tokens[idx_grp]
                 norm_tok = normalize_latin_query(tok)
-                in_title = any(term in title_low or term in item.roman_title for term in group)
-                in_body = in_title or any(term in body_low or term in item.roman_blob for term in group)
+                in_title = any(_term_in_text(term, title_low) or _term_in_text(term, item.roman_title) for term in group)
+                in_body = in_title or any(_term_in_text(term, body_low) or _term_in_text(term, item.roman_blob) for term in group)
                 if not in_body and len(norm_tok) >= 4:
                     if (
                         _partial_ratio(norm_tok, item.roman_title) >= 86
@@ -775,6 +823,7 @@ class ArticleSearchEngine:
             thumbnail_url=article.thumbnail_url,
             image_url=article.image_url,
             full_url=article.full_url,
+            published_at=article.published_at,
             score=score,
         )
 
@@ -873,7 +922,8 @@ class ArticleSearchEngine:
             lines.append(header)
             for idx, (art, _) in enumerate(matched, start=1):
                 badge = " [BREAKING]" if art.is_breaking else (" [LIVE]" if art.is_live_blog else "")
-                lines.append(f"{idx}. {art.title}{badge}\n   {art.summary}")
+                date_tag = f" ({art.published_at[:10]})" if art.published_at else ""
+                lines.append(f"{idx}. {art.title}{badge}{date_tag}\n   {art.summary}")
             suggestions = _build_followup_suggestions(articles, language)
             return "\n\n".join(lines), suggestions
 
@@ -881,12 +931,13 @@ class ArticleSearchEngine:
         top_art, _ = matched[0]
         key_paras = self.best_paragraphs(top_art, query, max_paragraphs=2)
         answer_body = "\n\n".join(key_paras)
+        date_tag = f" • {top_art.published_at[:10]}" if top_art.published_at else ""
         if language == "hi":
-            reply = f"📰 **{top_art.title}**\n\n{answer_body}"
+            reply = f"📰 **{top_art.title}**{date_tag}\n\n{answer_body}"
         elif language == "hinglish":
-            reply = f"📰 **{top_art.title}** ({top_art.category.name})\n\n{answer_body}"
+            reply = f"📰 **{top_art.title}** ({top_art.category.name}{date_tag})\n\n{answer_body}"
         else:
-            reply = f"📰 **{top_art.title}** ({top_art.category.name})\n\n{answer_body}"
+            reply = f"📰 **{top_art.title}** ({top_art.category.name}{date_tag})\n\n{answer_body}"
 
         if len(matched) > 1:
             related_header = {

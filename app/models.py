@@ -29,6 +29,7 @@ class Article(BaseModel):
     image_url: str | None = None
     is_live_blog: bool = False
     live_status: str | None = None
+    published_at: str | None = None
     category: CategoryInfo
 
 
@@ -46,6 +47,7 @@ class ArticleCard(BaseModel):
     thumbnail_url: str | None = None
     image_url: str | None = None
     full_url: str
+    published_at: str | None = None
     score: float = 0.0
 
 
@@ -76,6 +78,7 @@ class ChatResponse(BaseModel):
     intent: str
     detected_language: Literal["hi", "en", "hinglish"]
     source: str
+    data_tier: str | None = None
 
 
 class CategorySummary(BaseModel):
@@ -95,3 +98,6 @@ class HealthResponse(BaseModel):
     cache_age_seconds: float | None = None
     llm_active_provider: str | None = None
     llm_last_error: str | None = None
+    db_configured: bool = False
+    db_connected: bool | None = None
+    serper_configured: bool = False

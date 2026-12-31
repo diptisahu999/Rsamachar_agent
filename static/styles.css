@@ -699,11 +699,19 @@ body.is-busy .breaking-ticker {
 /* Typing dots & streaming cursor */
 .typing-indicator {
   display: inline-flex;
-  gap: 5px;
-  padding: 12px 16px;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
 }
 
-.typing-indicator span {
+.thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.typing-indicator .thinking-dots span,
+.typing-indicator > span:not(.thinking-dots):not(.thinking-text) {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -711,15 +719,28 @@ body.is-busy .breaking-ticker {
   animation: bounce 1.2s infinite ease-in-out;
 }
 
-.typing-indicator span:nth-child(2) { animation-delay: 0.15s; }
-.typing-indicator span:nth-child(3) { animation-delay: 0.3s; }
+.thinking-dots span:nth-child(2),
+.typing-indicator > span:nth-child(2) { animation-delay: 0.15s; }
+.thinking-dots span:nth-child(3),
+.typing-indicator > span:nth-child(3) { animation-delay: 0.3s; }
+
+.thinking-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
 
 .streaming-cursor::after {
-  content: "▍";
+  content: "";
   display: inline-block;
-  margin-left: 2px;
-  color: var(--red);
-  animation: blink 0.9s steps(2, start) infinite;
+  width: 2px;
+  height: 1em;
+  vertical-align: -0.15em;
+  margin-left: 3px;
+  background: var(--navy);
+  border-radius: 1px;
+  animation: blink 0.8s steps(2, start) infinite;
 }
 
 @keyframes blink {

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import sys
 from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,6 +17,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.article_service import ArticleService
 from app.config import Settings, get_settings
+from app.data_pipeline import DataPipelineService
+from app.database_service import DatabaseService
 from app.llm_service import LLMService
 from app.models import (
     ArticleCard,
@@ -24,15 +28,38 @@ from app.models import (
     HealthResponse,
 )
 from app.search_engine import (
-    CATEGORY_DISPLAY_NAMES,
     ArticleSearchEngine,
     detect_intent,
     detect_language,
-    extract_remote_search_term,
 )
 from app.web_search import WebSearchService
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_chat_source_logger = logging.getLogger("rsamachar.chat_source")
+if not _chat_source_logger.handlers:
+    _chat_handler = logging.StreamHandler(sys.stderr)
+    _chat_handler.setFormatter(logging.Formatter("INFO:     %(message)s"))
+    _chat_source_logger.addHandler(_chat_handler)
+    _chat_source_logger.setLevel(logging.INFO)
+    _chat_source_logger.propagate = False
+
+
+def _log_chat_source(endpoint: str, query: str, data_tier: str, mode: str, count: int) -> None:
+    label = {
+        "api": "API",
+        "database": "DATABASE",
+        "google_search": "GOOGLE SEARCH",
+        "sample_fallback": "SAMPLE FALLBACK",
+        "none": "NONE (LLM/FALLBACK)",
+    }.get(data_tier, data_tier.upper())
+    _chat_source_logger.info(
+        "[%s] Query=%r -> Response from: %s (mode=%s, results=%d)",
+        endpoint,
+        query,
+        label,
+        mode,
+        count,
+    )
 
 
 def create_app(
@@ -40,6 +67,8 @@ def create_app(
     article_service: ArticleService | None = None,
     llm_service: LLMService | None = None,
     web_search_service: WebSearchService | None = None,
+    database_service: DatabaseService | None = None,
+    data_pipeline: DataPipelineService | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
     cfg = settings or get_settings()
@@ -47,17 +76,25 @@ def create_app(
     search_engine = ArticleSearchEngine()
     llm_svc = llm_service or LLMService(cfg)
     web_svc = web_search_service or WebSearchService(cfg)
+    db_svc = database_service or DatabaseService(cfg)
+    pipeline = data_pipeline or DataPipelineService(
+        settings=cfg,
+        article_service=art_svc,
+        database_service=db_svc,
+        web_search_service=web_svc,
+        search_engine=search_engine,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        # Warm cache on startup so first chat request is instant.
-        await art_svc.get_articles()
+        # Warm cache on startup using API -> Database -> sample fallback.
+        await pipeline.get_feed(allow_sample_fallback=True)
         yield
 
     app = FastAPI(
         title="Rsamachar AI News Chatbot",
-        description="Multilingual (Hindi, English, Hinglish) news assistant powered by Rsamachar API.",
-        version="1.0.0",
+        description="Multilingual (Hindi, English, Hinglish) news assistant powered by Rsamachar API -> MySQL DB -> Serper Google Search.",
+        version="1.1.0",
         lifespan=lifespan,
     )
 
@@ -70,6 +107,8 @@ def create_app(
     )
 
     app.state.article_service = art_svc
+    app.state.database_service = db_svc
+    app.state.data_pipeline = pipeline
     app.state.search_engine = search_engine
     app.state.llm_service = llm_svc
 
@@ -82,14 +121,21 @@ def create_app(
 
     @app.get("/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
-        articles = await art_svc.get_articles()
+        articles, feed_source = await pipeline.get_feed(allow_sample_fallback=True)
+        db_connected: bool | None = None
+        if db_svc.is_configured:
+            db_health = await db_svc.health_check()
+            db_connected = bool(db_health.get("connected"))
         return HealthResponse(
             status="ok",
             article_count=len(articles),
-            feed_source=art_svc.feed_source,
+            feed_source=feed_source,
             cache_age_seconds=art_svc.cache_age_seconds,
             llm_active_provider=llm_svc.active_provider(),
             llm_last_error=llm_svc.last_error,
+            db_configured=db_svc.is_configured,
+            db_connected=db_connected,
+            serper_configured=cfg.is_serper_configured,
         )
 
     @app.get("/api/articles", response_model=list[ArticleCard])
@@ -103,25 +149,31 @@ def create_app(
         offset: int = Query(default=0, ge=0),
     ) -> list[ArticleCard]:
         search_term = (search or q or "").strip()
-        articles = await art_svc.get_articles()
 
         if search_term:
-            # Query live API ?search= as well when live feed is active, and merge with cached articles.
-            if art_svc.feed_source == "live_api":
-                remote_hits = await art_svc.search_remote(search=search_term, limit=limit, offset=offset)
-                if remote_hits:
-                    seen_ids = {a.id for a in remote_hits}
-                    articles = remote_hits + [a for a in articles if a.id not in seen_ids]
-            ranked = search_engine.search(
-                articles,
+            result = await pipeline.retrieve(
                 query=search_term,
-                category_slug=category,
-                only_breaking=breaking,
-                only_live=live,
+                intent="search",
+                target_category=category,
                 top_k=limit,
+                allow_sample_fallback=True,
+                allow_google_search=False,
             )
-            return [search_engine.to_card(art, score) for art, score in ranked]
+            cards = result.cards
+            if breaking:
+                cards = [c for c in cards if c.is_breaking]
+            if live:
+                cards = [c for c in cards if c.is_live_blog]
+            return cards
 
+        articles, _ = await pipeline.get_feed(
+            limit=limit,
+            offset=offset,
+            category_slug=category,
+            only_breaking=breaking,
+            only_live=live,
+            allow_sample_fallback=True,
+        )
         filtered = [
             art
             for art in articles
@@ -133,7 +185,7 @@ def create_app(
 
     @app.get("/api/categories", response_model=list[CategorySummary])
     async def list_categories() -> list[CategorySummary]:
-        articles = await art_svc.get_articles()
+        articles, _ = await pipeline.get_feed(allow_sample_fallback=True)
         counts: Counter[tuple[str, str]] = Counter()
         for art in articles:
             counts[(art.category.name, art.category.slug)] += 1
@@ -145,23 +197,36 @@ def create_app(
     @app.post("/api/refresh", response_model=HealthResponse)
     async def refresh_articles() -> HealthResponse:
         articles = await art_svc.get_articles(force_refresh=True)
+        feed_source = art_svc.feed_source
+        if feed_source != "live_api" and db_svc.is_configured:
+            db_articles = await db_svc.get_articles()
+            if db_articles:
+                articles = db_articles
+                feed_source = "mysql_db"
+        db_connected: bool | None = None
+        if db_svc.is_configured:
+            db_health = await db_svc.health_check()
+            db_connected = bool(db_health.get("connected"))
         return HealthResponse(
             status="ok",
             article_count=len(articles),
-            feed_source=art_svc.feed_source,
+            feed_source=feed_source,
             cache_age_seconds=art_svc.cache_age_seconds,
             llm_active_provider=llm_svc.active_provider(),
             llm_last_error=llm_svc.last_error,
+            db_configured=db_svc.is_configured,
+            db_connected=db_connected,
+            serper_configured=cfg.is_serper_configured,
         )
 
     async def _prepare_chat_context(payload: ChatRequest) -> dict:
-        """Shared retrieval + fallback preparation for /api/chat and /api/chat/stream."""
-        articles = await art_svc.get_articles()
+        """Shared 3-tier retrieval (API -> MySQL DB -> Serper Google Search) for chat endpoints."""
         query = payload.message.strip()
         language = detect_language(query, override=payload.language)
         intent, target_category = detect_intent(query, category_filter=payload.category)
 
         if intent in {"greeting", "help"}:
+            articles, feed_source = await pipeline.get_feed(allow_sample_fallback=True)
             extractive_reply, suggestions = search_engine.build_extractive_reply(
                 query=query,
                 intent=intent,
@@ -179,97 +244,66 @@ def create_app(
                 "suggestions": suggestions,
                 "fallback_reply": extractive_reply,
                 "fallback_mode": "hybrid-search",
-                "source": art_svc.feed_source,
+                "source": feed_source,
+                "data_tier": "none",
                 "skip_llm": True,
             }
 
-        if intent == "breaking":
-            matched_arts = [a for a in articles if a.is_breaking] or articles[:4]
-            matched = [(a, 1.0) for a in matched_arts[:4]]
-        elif intent == "live":
-            matched_arts = [a for a in articles if a.is_live_blog]
-            matched = [(a, 1.0) for a in matched_arts[:4]]
-        elif intent == "category" and target_category:
-            matched_arts = [a for a in articles if a.category.slug.lower() == target_category.lower()]
-            if not matched_arts:
-                # Query remote Rsamachar API by category slug and Hindi name when category isn't in cache.
-                cat_hi = CATEGORY_DISPLAY_NAMES.get(target_category.lower(), target_category)
-                remote_hits = await art_svc.search_remote(search=target_category, limit=10, offset=0)
-                if not remote_hits and cat_hi != target_category:
-                    remote_hits = await art_svc.search_remote(search=cat_hi, limit=10, offset=0)
-                if remote_hits:
-                    cat_filtered = [
-                        a for a in remote_hits if a.category.slug.lower() == target_category.lower()
-                    ]
-                    matched_arts = cat_filtered or remote_hits
-            matched = [(a, 1.0) for a in matched_arts[:4]]
-        elif intent == "latest":
-            matched_arts = articles[:4]
-            if target_category:
-                matched_arts = [a for a in articles if a.category.slug.lower() == target_category.lower()][:4]
-            matched = [(a, 1.0) for a in matched_arts]
-        else:
-            matched = search_engine.search(
-                articles,
-                query=query,
-                category_slug=target_category,
-                top_k=4,
-            )
-            # If local cache had no strong match, query the live Rsamachar ?search= API directly.
-            if not matched or matched[0][1] < 1.0:
-                remote_term = extract_remote_search_term(query)
-                remote_hits = await art_svc.search_remote(search=remote_term, limit=10, offset=0)
-                if remote_hits:
-                    if target_category:
-                        remote_hits = [
-                            a for a in remote_hits if a.category.slug.lower() == target_category.lower()
-                        ]
-                    if remote_hits:
-                        # Trust the Rsamachar API's own ?search= matches directly.
-                        matched = [(a, 2.0) for a in remote_hits[:4]]
+        result = await pipeline.retrieve(
+            query=query,
+            intent=intent,
+            language=language,
+            target_category=target_category,
+            top_k=4,
+            allow_sample_fallback=True,
+            allow_google_search=True,
+        )
 
-        matched_articles = [art for art, _ in matched]
-        cards = [search_engine.to_card(art, score) for art, score in matched]
-        source_label = art_svc.feed_source
-
-        # Only invoke Web Search + LLM when Rsamachar API did NOT return any matching article.
-        web_results = []
-        should_use_llm = False
-        if not matched_articles and intent in {"search", "category"}:
-            should_use_llm = True
-            if cfg.enable_web_search:
-                web_query = query
-                if intent == "category" and target_category:
-                    cat_hi = CATEGORY_DISPLAY_NAMES.get(target_category.lower(), target_category)
-                    web_query = f"{target_category} {cat_hi} news"
-                web_results = await web_svc.search(query=web_query, language=language)
-                if web_results:
-                    matched_articles = web_svc.to_articles(web_results)
-                    cards = web_svc.to_cards(web_results)
-                    source_label = "web_search"
+        corpus = result.corpus_articles
+        if not corpus:
+            corpus, _ = await pipeline.get_feed(allow_sample_fallback=True)
 
         extractive_reply, suggestions = search_engine.build_extractive_reply(
             query=query,
             intent=intent,
             language=language,
-            articles=articles,
-            matched=matched,
+            articles=corpus,
+            matched=result.matched,
             category_slug=target_category,
         )
-        fallback_reply = web_svc.format_fallback_reply(query, web_results, language) if web_results else extractive_reply
-        fallback_mode = "web-search" if web_results else "rsamachar-api"
+
+        should_use_llm = result.tier == "google_search" or not result.articles
+        if (
+            not should_use_llm
+            and payload.language != "auto"
+            and result.articles
+            and llm_svc.active_provider()
+        ):
+            top_art_lang = detect_language(result.articles[0].title, override="auto")
+            if top_art_lang != language:
+                should_use_llm = True
+        if result.web_results:
+            fallback_reply = web_svc.format_fallback_reply(query, result.web_results, language)
+            fallback_mode = "web-search"
+        elif result.tier == "database":
+            fallback_reply = extractive_reply
+            fallback_mode = "mysql-db"
+        else:
+            fallback_reply = extractive_reply
+            fallback_mode = "rsamachar-api"
 
         return {
             "query": query,
             "language": language,
             "intent": intent,
-            "articles": matched_articles,
-            "cards": cards,
-            "web_results": web_results,
+            "articles": result.articles,
+            "cards": result.cards,
+            "web_results": result.web_results,
             "suggestions": suggestions,
             "fallback_reply": fallback_reply,
             "fallback_mode": fallback_mode,
-            "source": source_label,
+            "source": result.source,
+            "data_tier": result.tier,
             "skip_llm": not should_use_llm,
         }
 
@@ -290,6 +324,8 @@ def create_app(
                 reply, llm_provider = llm_result
                 mode = f"{llm_provider}+web" if ctx["web_results"] else llm_provider
 
+        _log_chat_source("POST /api/chat", ctx["query"], ctx["data_tier"], mode, len(ctx["cards"]))
+
         return ChatResponse(
             reply=reply or ctx["fallback_reply"],
             articles=ctx["cards"],
@@ -298,6 +334,7 @@ def create_app(
             intent=ctx["intent"],
             detected_language=ctx["language"],
             source=ctx["source"],
+            data_tier=ctx["data_tier"],
         )
 
     @app.post("/api/chat/stream")
@@ -316,6 +353,7 @@ def create_app(
                     "intent": ctx["intent"],
                     "detected_language": ctx["language"],
                     "source": ctx["source"],
+                    "data_tier": ctx["data_tier"],
                     "articles": cards_payload,
                 },
             )
@@ -341,7 +379,6 @@ def create_app(
                     streamed_any = False
 
             if not streamed_any:
-                # Stream fallback reply in small chunks so SSE frames flush incrementally.
                 fallback_text = ctx["fallback_reply"]
                 words = fallback_text.split(" ")
                 chunk_size = 2
@@ -352,6 +389,8 @@ def create_app(
                     yield sse("delta", {"text": piece})
                     await asyncio.sleep(0.025)
 
+            _log_chat_source("POST /api/chat/stream", ctx["query"], ctx["data_tier"], mode, len(ctx["cards"]))
+
             yield sse(
                 "done",
                 {
@@ -359,6 +398,7 @@ def create_app(
                     "intent": ctx["intent"],
                     "detected_language": ctx["language"],
                     "source": ctx["source"],
+                    "data_tier": ctx["data_tier"],
                     "articles": cards_payload,
                     "suggestions": ctx["suggestions"],
                 },

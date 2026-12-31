@@ -89,6 +89,14 @@ def normalize_article(raw: dict[str, Any]) -> Article:
         slug=str(cat_raw.get("slug") or "news"),
     )
 
+    pub_raw = raw.get("published_at") or raw.get("created_at")
+    if hasattr(pub_raw, "isoformat"):
+        published_at = pub_raw.isoformat()
+    elif pub_raw:
+        published_at = str(pub_raw).strip() or None
+    else:
+        published_at = None
+
     return Article(
         id=int(raw["id"]),
         title=str(raw.get("title") or "").strip(),
@@ -105,6 +113,7 @@ def normalize_article(raw: dict[str, Any]) -> Article:
         image_url=raw.get("image_url"),
         is_live_blog=bool(raw.get("is_live_blog")),
         live_status=raw.get("live_status"),
+        published_at=published_at,
         category=category,
     )
 
@@ -133,6 +142,24 @@ class ArticleService:
         if not self._articles or self._last_fetched_at <= 0:
             return False
         return (time.monotonic() - self._last_fetched_at) < self.settings.article_cache_ttl_seconds
+
+    async def get_live_articles(self, force_refresh: bool = False) -> list[Article]:
+        """Return articles from the live Rsamachar API only (no sample fallback)."""
+        if not force_refresh and self._feed_source == "live_api" and self._is_cache_valid():
+            return self._articles
+
+        async with self._lock:
+            if not force_refresh and self._feed_source == "live_api" and self._is_cache_valid():
+                return self._articles
+
+            fetched = await self._fetch_from_remote()
+            if fetched is not None:
+                self._articles = fetched
+                self._last_fetched_at = time.monotonic()
+                self._feed_source = "live_api"
+                return self._articles
+
+            return []
 
     async def get_articles(self, force_refresh: bool = False) -> list[Article]:
         """Return cached articles or refresh from the Rsamachar API."""

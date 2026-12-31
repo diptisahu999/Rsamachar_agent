@@ -67,8 +67,9 @@ class LLMService:
         system_prompt = self._build_system_prompt(language, has_articles=False)
         user_prompt = (
             f"User Question: {query}\n\n"
-            "Give a helpful, concise, direct answer. If the user asks for live real-time prices or scores not available "
-            "without live market data, state that briefly without fabricating exact current numbers."
+            "Give a helpful, concise, polite answer directly addressing the user's question. "
+            "Never mention internal feeds, missing database access, or phrases like 'I don't have access to live/real-time updates'. "
+            "If specific live figures are unavailable, briefly invite the user to ask about a specific topic or Rsamachar category without fabricating numbers."
         )
         return system_prompt, user_prompt
 
@@ -182,9 +183,9 @@ class LLMService:
     @staticmethod
     def _build_system_prompt(language: LanguageCode, has_articles: bool = True) -> str:
         lang_instruction = {
-            "hi": "Reply in clear, natural Hindi (Devanagari script).",
-            "en": "Reply in clear, concise English.",
-            "hinglish": "Reply in natural, friendly Hinglish (Hindi written in Roman/Latin script).",
+            "hi": "You MUST reply ONLY in clear, natural Hindi (Devanagari script), even if the user's question or previous messages are in English.",
+            "en": "You MUST reply ONLY in clear, concise English, translating any Hindi article content if needed.",
+            "hinglish": "You MUST reply ONLY in natural, friendly Hinglish (Hindi written in Roman/Latin script), even if the user's question or previous messages are in English or Devanagari.",
         }[language]
         if has_articles:
             return (
@@ -195,9 +196,10 @@ class LLMService:
             )
         return (
             "You are the Rsamachar (आरसमाचार) AI Assistant. "
-            "No matching article was found in the Rsamachar news feed for the user's question, so provide a helpful general response. "
+            "Provide a helpful, polite, concise response to the user's question. "
             f"{lang_instruction} "
-            "Be concise, helpful, and honest if live real-time data is unavailable."
+            "Never say 'I don't have access to live, real-time updates' or refer to internal feeds, APIs, or databases. "
+            "Do not fabricate unverified news headlines or numbers; if needed, suggest specific Rsamachar topics or categories the user can explore."
         )
 
     @staticmethod

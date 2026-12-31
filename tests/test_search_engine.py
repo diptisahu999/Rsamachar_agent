@@ -20,6 +20,7 @@ def test_romanize_devanagari():
 def test_language_detection():
     assert detect_language("बिहार में नई ट्रेन") == "hi"
     assert detect_language("Bihar mein nayi train kaun si aayi?") == "hinglish"
+    assert detect_language("mujhe paso ka news chahiye") == "hinglish"
     assert detect_language("Who won Bigg Boss 20?") == "en"
     assert detect_language("hello", override="hi") == "hi"
 
@@ -30,13 +31,18 @@ def test_intent_detection():
     assert detect_intent("today news")[0] == "latest"
     assert detect_intent("latest news")[0] == "latest"
     assert detect_intent("aaj ki khabar")[0] == "latest"
+    assert detect_intent("aaj ka taja khabar kiya he")[0] == "latest"
+    assert detect_intent("mujhe paso ka news chahiye")[0] == "latest"
     assert detect_intent("hello today news")[0] == "latest"
     assert detect_intent("breaking news dikhao")[0] == "breaking"
+    assert detect_intent("what is the brenking news")[0] == "breaking"
     assert detect_intent("live update")[0] == "live"
     assert detect_intent("politics news") == ("category", "politics")
     assert detect_intent("khel") == ("category", "sports")
     assert detect_intent("खेल") == ("category", "sports")
     assert detect_intent("sports news") == ("category", "sports")
+    assert detect_intent("लाइफस्टाइल की खबरें दिखाओ", category_filter="life-style") == ("category", "life-style")
+    assert detect_intent("lifestyle news") == ("category", "life-style")
     assert detect_intent("Bihar train news")[0] == "search"
 
 
@@ -60,6 +66,10 @@ def test_multilingual_search_accuracy():
     res_court = engine.search(articles, "Calcutta High Court wife stay matrimonial home divorce")
     assert res_court and res_court[0][0].id == 6050
 
+    # English plural/synonym query -> Court verdict/ruling article (6050)
+    res_ruling = engine.search(articles, "courts ruling")
+    assert res_ruling and res_ruling[0][0].id == 6050
+
     # Hinglish query -> 92 crore cyber fraud BCCI article (6051)
     res_cyber = engine.search(articles, "Pune bank cyber fraud BCCI")
     assert res_cyber and res_cyber[0][0].id == 6051
@@ -67,3 +77,17 @@ def test_multilingual_search_accuracy():
     # Unrelated price/prize queries must NOT false-positive match Bigg Boss prize money
     assert engine.search(articles, "Today gold prize") == []
     assert engine.search(articles, "Today gold price") == []
+
+    # Short ASCII tokens like 'so' / 'ai' must NOT substring-match 'some' or Hindi 'hai'
+    some_art = ArticleSearchEngine()
+    from app.article_service import normalize_article
+    dummy = normalize_article(
+        {
+            "id": 4847,
+            "title": "some minor change",
+            "description": "<p>ईरान बहरीन में हमला कर चुका है।</p>",
+            "full_url": "https://rsamachar.com/life-style/news/4847",
+            "category": {"name": "लाइफस्टाइल", "slug": "life-style"},
+        }
+    )
+    assert some_art.search([dummy], "So why is Ai chabot") == []

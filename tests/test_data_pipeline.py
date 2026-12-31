@@ -1,0 +1,359 @@
+"""Tests for 3-tier DataPipelineService: 1. API -> 2. MySQL Database -> 3. Serper Google Search API."""
+
+import asyncio
+
+from app.article_service import ArticleService, normalize_article
+from app.config import Settings
+from app.data_pipeline import DataPipelineService
+from app.database_service import DatabaseService
+from app.web_search import WebSearchResult, WebSearchService
+
+
+def _make_article(art_id: int, title: str, body: str, cat_slug: str = "national"):
+    return normalize_article(
+        {
+            "id": art_id,
+            "title": title,
+            "description": f"<p>{body}</p>",
+            "full_url": f"https://rsamachar.com/{cat_slug}/news/{art_id}",
+            "category": {"name": "राष्ट्रीय", "slug": cat_slug},
+        }
+    )
+
+
+class _StubArticleService(ArticleService):
+    def __init__(self, settings: Settings, live=None, remote=None):
+        super().__init__(settings)
+        self._live = live or []
+        self._remote = remote or []
+        self.called = False
+
+    async def get_live_articles(self, force_refresh: bool = False):
+        self.called = True
+        return self._live
+
+    async def search_remote(self, search: str, limit: int = 10, offset: int = 0):
+        self.called = True
+        return self._remote
+
+
+class _StubDatabaseService(DatabaseService):
+    def __init__(self, settings: Settings, articles=None, configured: bool = True):
+        super().__init__(settings)
+        self._articles = articles or []
+        self._configured = configured
+        self.called = False
+
+    @property
+    def is_configured(self) -> bool:
+        return self._configured
+
+    async def search_articles(self, query: str, **kwargs):
+        self.called = True
+        return self._articles
+
+    async def get_articles(self, **kwargs):
+        self.called = True
+        return self._articles
+
+
+class _StubWebSearchService(WebSearchService):
+    def __init__(self, settings: Settings, results=None):
+        super().__init__(settings)
+        self._results = results or []
+        self.called = False
+
+    async def search(self, query: str, language: str = "en", max_results=None):
+        self.called = True
+        return self._results
+
+
+def test_pipeline_step1_api_hit_skips_db_and_google():
+    settings = Settings(_env_file=None, serper_api_key="serper-key")
+    api_art = _make_article(101, "Bihar Railway Expansion", "Indian Railways approved two new trains in Bihar.")
+    art_svc = _StubArticleService(settings, remote=[api_art])
+    db_svc = _StubDatabaseService(settings, articles=[_make_article(202, "DB Article", "DB body")])
+    web_svc = _StubWebSearchService(
+        settings,
+        results=[WebSearchResult(title="Web", url="https://example.com", snippet="Web snippet")],
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=art_svc,
+        database_service=db_svc,
+        web_search_service=web_svc,
+    )
+    res = asyncio.run(pipeline.retrieve("Bihar train"))
+
+    assert res.tier == "api"
+    assert res.source == "live_api"
+    assert res.articles[0].id == 101
+    assert art_svc.called is True
+    assert db_svc.called is False
+    assert web_svc.called is False
+    assert [a.tier for a in res.attempts] == ["api"]
+
+
+def test_pipeline_step2_database_hit_when_api_misses_skips_google():
+    settings = Settings(_env_file=None, serper_api_key="serper-key")
+    db_art = _make_article(202, "Bihar Railway Update from MySQL", "Two new Bihar Express trains started.")
+    art_svc = _StubArticleService(settings, live=[], remote=[])
+    db_svc = _StubDatabaseService(settings, articles=[db_art])
+    web_svc = _StubWebSearchService(
+        settings,
+        results=[WebSearchResult(title="Web", url="https://example.com", snippet="Web snippet")],
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=art_svc,
+        database_service=db_svc,
+        web_search_service=web_svc,
+    )
+    res = asyncio.run(pipeline.retrieve("Bihar train"))
+
+    assert res.tier == "database"
+    assert res.source == "mysql_db"
+    assert res.articles[0].id == 202
+    assert art_svc.called is True
+    assert db_svc.called is True
+    assert web_svc.called is False
+    assert [(a.tier, a.status) for a in res.attempts] == [("api", "miss"), ("database", "hit")]
+
+
+def test_pipeline_step3_google_search_hit_when_api_and_db_miss():
+    settings = Settings(_env_file=None, serper_api_key="serper-key")
+    art_svc = _StubArticleService(settings, live=[], remote=[])
+    db_svc = _StubDatabaseService(settings, articles=[])
+    web_svc = _StubWebSearchService(
+        settings,
+        results=[
+            WebSearchResult(
+                title="Gold Rate Today India",
+                url="https://example.com/gold",
+                snippet="24K gold is Rs 79,000 per 10g.",
+                source="Google Search",
+            )
+        ],
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=art_svc,
+        database_service=db_svc,
+        web_search_service=web_svc,
+    )
+    res = asyncio.run(pipeline.retrieve("gold rate today"))
+
+    assert res.tier == "google_search"
+    assert res.source == "web_search"
+    assert len(res.web_results) == 1
+    assert "79,000" in res.articles[0].summary
+    assert art_svc.called is True
+    assert db_svc.called is True
+    assert web_svc.called is True
+    assert [(a.tier, a.status) for a in res.attempts] == [
+        ("api", "miss"),
+        ("database", "miss"),
+        ("google_search", "hit"),
+    ]
+
+
+def test_pipeline_all_three_miss_returns_none_with_trace():
+    settings = Settings(_env_file=None, serper_api_key="serper-key")
+    art_svc = _StubArticleService(settings, live=[], remote=[])
+    db_svc = _StubDatabaseService(settings, articles=[])
+    web_svc = _StubWebSearchService(settings, results=[])
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=art_svc,
+        database_service=db_svc,
+        web_search_service=web_svc,
+    )
+    res = asyncio.run(pipeline.retrieve("unknown obscure topic"))
+
+    assert res.tier == "none"
+    assert res.articles == []
+    assert [(a.tier, a.status) for a in res.attempts] == [
+        ("api", "miss"),
+        ("database", "miss"),
+        ("google_search", "miss"),
+    ]
+
+
+def test_pipeline_live_intent_falls_back_to_global_live_db_articles():
+    settings = Settings(_env_file=None)
+    live_art = normalize_article(
+        {
+            "id": 4847,
+            "title": "Live Update Headline",
+            "description": "<p>Live coverage details.</p>",
+            "full_url": "https://rsamachar.com/life-style/news/4847",
+            "is_live_blog": True,
+            "category": {"name": "लाइफस्टाइल", "slug": "life-style"},
+        }
+    )
+
+    class CategoryFilteredStubDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def get_articles(self, category_slug=None, only_live=False, **kwargs):
+            if only_live and category_slug in (None, "life-style"):
+                return [live_art]
+            return []
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=CategoryFilteredStubDB(settings),
+        web_search_service=_StubWebSearchService(settings),
+    )
+    res = asyncio.run(pipeline.retrieve("लाइव अपडेट क्या है?", intent="live", target_category="international"))
+    assert res.tier == "database"
+    assert res.articles[0].id == 4847
+
+
+def test_pipeline_search_falls_back_across_categories_when_active_category_has_no_match():
+    settings = Settings(_env_file=None)
+    odisha_art = _make_article(
+        3946,
+        "Odisha Development News",
+        "Major infrastructure project announced in Odisha today.",
+        cat_slug="national",
+    )
+
+    class CatDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def search_articles(self, query: str, category_slug=None, **kwargs):
+            if category_slug == "international":
+                return []
+            return [odisha_art]
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=CatDB(settings),
+        web_search_service=_StubWebSearchService(settings),
+    )
+    res = asyncio.run(
+        pipeline.retrieve(
+            "what is the lateast news of odisha today?",
+            intent="search",
+            target_category="international",
+        )
+    )
+    assert res.tier == "database"
+    assert res.articles[0].id == 3946
+
+
+def test_pipeline_stale_db_for_today_query_uses_google_search_when_available():
+    settings = Settings(_env_file=None, serper_api_key="serper-key", db_latest_max_age_days=7)
+    old_odisha = normalize_article(
+        {
+            "id": 3946,
+            "title": "Old Odisha Article",
+            "description": "<p>Odisha news from July.</p>",
+            "full_url": "https://rsamachar.com/national/news/3946",
+            "published_at": "2026-07-28T17:20:00",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=_StubDatabaseService(settings, articles=[old_odisha]),
+        web_search_service=_StubWebSearchService(
+            settings,
+            results=[
+                WebSearchResult(
+                    title="Odisha Today News Dec 2026",
+                    url="https://example.com/odisha-today",
+                    snippet="Latest Odisha updates today.",
+                    source="Google Search",
+                )
+            ],
+        ),
+    )
+    res = asyncio.run(pipeline.retrieve("what is the lateast news of odisha today?"))
+    assert res.tier == "google_search"
+    assert res.articles[0].title == "Odisha Today News Dec 2026"
+    assert [(a.tier, a.status) for a in res.attempts] == [
+        ("api", "miss"),
+        ("database", "miss"),
+        ("google_search", "hit"),
+    ]
+
+
+def test_pipeline_explicit_date_mismatch_in_db_uses_google_search():
+    settings = Settings(_env_file=None, serper_api_key="serper-key", db_latest_max_age_days=7)
+    nov_art = normalize_article(
+        {
+            "id": 4847,
+            "title": "Odisha News November",
+            "description": "<p>Odisha news from November.</p>",
+            "full_url": "https://rsamachar.com/national/news/4847",
+            "published_at": "2026-11-25T06:05:52",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=_StubDatabaseService(settings, articles=[nov_art]),
+        web_search_service=_StubWebSearchService(
+            settings,
+            results=[
+                WebSearchResult(
+                    title="Odisha News 23 Dec 2026",
+                    url="https://example.com/odisha-23-dec",
+                    snippet="Odisha news for 23 December 2026.",
+                    source="Google Search",
+                )
+            ],
+        ),
+    )
+    res = asyncio.run(pipeline.retrieve("Odisha news 23 Dec 2026"))
+    assert res.tier == "google_search"
+    assert res.articles[0].title == "Odisha News 23 Dec 2026"
+
+
+def test_pipeline_stale_db_for_today_query_without_serper_returns_most_recent_db_news():
+    settings = Settings(_env_file=None, serper_api_key="", db_latest_max_age_days=7)
+    recent_db_art = normalize_article(
+        {
+            "id": 4847,
+            "title": "Most Recent DB Article",
+            "description": "<p>Recent news stored in database.</p>",
+            "full_url": "https://rsamachar.com/life-style/news/4847",
+            "published_at": "2026-11-25T06:11:47",
+            "category": {"name": "लाइफस्टाइल", "slug": "life-style"},
+        }
+    )
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=_StubDatabaseService(settings, articles=[recent_db_art]),
+        web_search_service=WebSearchService(settings),
+    )
+    res = asyncio.run(pipeline.retrieve("aaj ka taja khabar kiya he", intent="latest"))
+    assert res.tier == "database"
+    assert res.articles[0].id == 4847
+    assert [(a.tier, a.status) for a in res.attempts] == [
+        ("api", "miss"),
+        ("database", "hit"),
+    ]
+
+
+
+
+

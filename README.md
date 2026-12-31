@@ -4,11 +4,14 @@ A multilingual (**Hindi, English, and Hinglish**) news chatbot built on top of t
 
 ## Features
 
-- **Live Rsamachar Feed + Offline Fallback**: Fetches live articles via `httpx` (with optional `RSAMACHAR_API_TOKEN` Bearer auth) with TTL caching (`ARTICLE_CACHE_TTL_SECONDS`) and falls back gracefully to `data/sample_articles.json` if the remote API is unreachable or unauthorized.
+- **3-Tier Data Pipeline (API -> MySQL DB -> Serper Google Search)** + **MCP Server**:
+  1. **Rsamachar Live API** (`RSAMACHAR_API_URL`) is queried first (with optional Bearer/custom header auth and TTL caching).
+  2. **MySQL / MariaDB Database** (`MYSQL_URL` or `MYSQL_HOST`/`MYSQL_USER`/`MYSQL_PASSWORD`/`MYSQL_DATABASE`) is queried automatically when the live API fails or returns no matching data.
+  3. **Serper.dev Google Search API** (`SERPER_API_KEY`) is called when neither the API nor the database has matching data.
+  Exposed both inside the FastAPI chatbot and as a standalone **Model Context Protocol (MCP)** server (`mcp_server.py`).
 - **Clean HTML Extraction**: Strips raw HTML tags, `&nbsp;`, social embed URLs, and `"यह भी पढ़ें-"` promo links using BeautifulSoup.
 - **Hindi, English & Hinglish Search Out-of-the-Box**: Pure-Python Devanagari-to-Latin phonetic romanization, bilingual concept expansion, char n-gram TF-IDF, and fuzzy matching — works with **zero LLM API keys** and no compiled ML DLLs.
-- **Live Google News / Web Search Fallback**: When no matching Rsamachar article is found (e.g. `"today gold price"`), fetches live Google News RSS (or Bing News RSS / optional Serper Google API via `SERPER_API_KEY`) and passes those live results to the LLM (or formats them directly) with source cards.
-- **Optional LLM RAG**: Supports **Anthropic Claude** (including custom `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` routers), **Google Gemini** (`GEMINI_API_KEY`), or **OpenAI** (`OPENAI_API_KEY`) via `.env` for natural translated/summarized answers grounded strictly in Rsamachar articles or live web results.
+- **Optional LLM RAG**: Supports **Anthropic Claude** (including custom `ANTHROPIC_BASE_URL` + `ANTHROPIC_AUTH_TOKEN` routers), **Google Gemini** (`GEMINI_API_KEY`), or **OpenAI** (`OPENAI_API_KEY`) via `.env` for natural translated/summarized answers grounded strictly in Rsamachar articles or live Google Search results.
 - **Web UI + Embeddable Widget**: Full-page news assistant at `/` and a one-line `<script>` widget at `/static/widget.js`.
 
 ## Quick Start
@@ -53,6 +56,40 @@ Paste before `</body>` on your site:
 - `POST /api/refresh` — Force-refresh articles from the Rsamachar API
 - `POST /api/chat` — Multilingual chat endpoint (`message`, `history`, `language`, `category`, `use_llm`)
 - `POST /api/chat/stream` — Server-Sent Events (`text/event-stream`) streaming chat endpoint (`start`, `delta`, `done`)
+
+## Run MCP Server (API -> MySQL DB -> Serper Google Search)
+
+Run as a standard `stdio` MCP server (for Claude Desktop, Cursor, Antigravity, VS Code, etc.):
+
+```powershell
+python mcp_server.py
+```
+
+Or run over Streamable HTTP / SSE:
+
+```powershell
+python mcp_server.py --transport streamable-http --host 127.0.0.1 --port 8001
+```
+
+Example MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "rsamachar-data-pipeline": {
+      "command": "python",
+      "args": ["C:/Project/Python/Rsamachar_chatbot/mcp_server.py"]
+    }
+  }
+}
+```
+
+Exposed MCP tools:
+- `get_news_data` — Runs the 3-step pipeline (`1. Rsamachar API -> 2. MySQL Database -> 3. Serper Google Search API`) and returns the matched records plus an `attempts` audit trace.
+- `call_rsamachar_api` — Query Step 1 (Rsamachar Live API) directly.
+- `query_database` — Query Step 2 (MySQL/MariaDB database) directly.
+- `google_search` — Query Step 3 (Serper.dev Google Search API) directly.
+- `pipeline_status` — Check configuration and connectivity for all 3 tiers.
 
 ## Run Tests
 
