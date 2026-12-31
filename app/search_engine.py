@@ -913,11 +913,19 @@ class ArticleSearchEngine:
                     "en": f"Top stories in {cat_name} ({category_slug}):",
                 }[language]
             else:
-                header = {
-                    "hi": "ताज़ा प्रमुख खबरें:",
-                    "hinglish": "Aaj ki pramukh khabrein:",
-                    "en": "Latest headlines from Rsamachar:",
-                }[language]
+                top_date = matched[0][0].published_at[:10] if matched and matched[0][0].published_at else None
+                if top_date and re.search(r"\b(kal|parso|parson|paso|yesterday)\b|कल|परसों|20\d{2}[-/]", query, re.IGNORECASE):
+                    header = {
+                        "hi": f"{top_date} की प्रमुख खबरें:",
+                        "hinglish": f"{top_date} ki pramukh khabrein:",
+                        "en": f"Headlines for {top_date}:",
+                    }[language]
+                else:
+                    header = {
+                        "hi": "ताज़ा प्रमुख खबरें:",
+                        "hinglish": "Aaj ki pramukh khabrein:",
+                        "en": "Latest headlines from Rsamachar:",
+                    }[language]
 
             lines.append(header)
             for idx, (art, _) in enumerate(matched, start=1):

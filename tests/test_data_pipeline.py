@@ -354,6 +354,59 @@ def test_pipeline_stale_db_for_today_query_without_serper_returns_most_recent_db
     ]
 
 
+def test_pipeline_parso_query_filters_api_and_queries_db_for_two_days_ago():
+    from datetime import datetime, timedelta
+
+    settings = Settings(_env_file=None)
+    today = datetime.now()
+    parso = today - timedelta(days=2)
+    today_str = today.strftime("%Y-%m-%dT10:00:00")
+    parso_str = parso.strftime("%Y-%m-%dT10:00:00")
+    expected_tuple = (parso.year, parso.month, parso.day)
+
+    today_art = normalize_article(
+        {
+            "id": 9991,
+            "title": "Today News",
+            "description": "<p>Published today.</p>",
+            "full_url": "https://rsamachar.com/national/news/9991",
+            "published_at": today_str,
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+    parso_art = normalize_article(
+        {
+            "id": 9980,
+            "title": "Parso News",
+            "description": "<p>Published two days ago.</p>",
+            "full_url": "https://rsamachar.com/national/news/9980",
+            "published_at": parso_str,
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    class DateStubDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def get_articles(self, published_date=None, **kwargs):
+            assert published_date == expected_tuple
+            return [parso_art]
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[today_art], remote=[]),
+        database_service=DateStubDB(settings),
+        web_search_service=_StubWebSearchService(settings),
+    )
+    res = asyncio.run(pipeline.retrieve("mujhe parso ka news chahiye", intent="latest"))
+    assert res.tier == "database"
+    assert res.articles[0].id == 9980
+    assert [(a.tier, a.status) for a in res.attempts] == [("api", "miss"), ("database", "hit")]
+
+
+
 
 
 

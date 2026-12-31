@@ -166,3 +166,31 @@ def test_database_service_handles_connection_failure_gracefully():
     assert health["configured"] is True
     assert health["connected"] is False
     assert "unreachable" in health["error"]
+
+
+def test_database_service_filters_by_published_date():
+    responses = {
+        "articles_cols": [
+            {"Field": "id"},
+            {"Field": "title"},
+            {"Field": "description"},
+            {"Field": "published_at"},
+            {"Field": "created_at"},
+        ],
+        "rows": [],
+    }
+    conns: list[_FakeConnection] = []
+
+    def factory() -> _FakeConnection:
+        c = _FakeConnection(responses)
+        conns.append(c)
+        return c
+
+    settings = Settings(_env_file=None, mysql_host="127.0.0.1", mysql_user="u", mysql_database="db")
+    svc = DatabaseService(settings, connection_factory=factory)
+    asyncio.run(svc.get_articles(limit=4, published_date=(2026, 12, 29)))
+
+    select_sql, params = conns[0].cursor_obj.executed[-1]
+    assert "DATE(COALESCE(a.`published_at`, a.`created_at`)) = %s" in select_sql
+    assert "2026-12-29" in params
+

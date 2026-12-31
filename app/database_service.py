@@ -211,6 +211,7 @@ class DatabaseService:
         only_live: bool = False,
         limit: int = 20,
         offset: int = 0,
+        published_date: tuple[int, int, int] | None = None,
     ) -> list[Article]:
         if not self.is_configured:
             return []
@@ -265,6 +266,18 @@ class DatabaseService:
 
                     if only_live and "is_live_blog" in art_cols:
                         where_clauses.append("LOWER(CAST(a.`is_live_blog` AS CHAR)) IN ('1', 'true', 'yes')")
+
+                    if published_date is not None:
+                        date_str = f"{published_date[0]:04d}-{published_date[1]:02d}-{published_date[2]:02d}"
+                        if "published_at" in art_cols and "created_at" in art_cols:
+                            where_clauses.append("DATE(COALESCE(a.`published_at`, a.`created_at`)) = %s")
+                            sql_params.append(date_str)
+                        elif "published_at" in art_cols:
+                            where_clauses.append("DATE(a.`published_at`) = %s")
+                            sql_params.append(date_str)
+                        elif "created_at" in art_cols:
+                            where_clauses.append("DATE(a.`created_at`) = %s")
+                            sql_params.append(date_str)
 
                     if category_slug:
                         cat_clean = category_slug.strip()
@@ -360,6 +373,7 @@ class DatabaseService:
         category_slug: str | None = None,
         only_breaking: bool = False,
         only_live: bool = False,
+        published_date: tuple[int, int, int] | None = None,
     ) -> list[Article]:
         """Fetch recent articles from MySQL/MariaDB asynchronously."""
         return await asyncio.to_thread(
@@ -370,6 +384,7 @@ class DatabaseService:
             only_live,
             limit,
             offset,
+            published_date,
         )
 
     async def search_articles(
@@ -379,6 +394,7 @@ class DatabaseService:
         only_breaking: bool = False,
         only_live: bool = False,
         limit: int = 10,
+        published_date: tuple[int, int, int] | None = None,
     ) -> list[Article]:
         """Search matching articles in MySQL/MariaDB asynchronously."""
         if not query.strip():
@@ -391,6 +407,7 @@ class DatabaseService:
             only_live,
             limit,
             0,
+            published_date,
         )
 
     def _health_check_sync(self) -> dict[str, Any]:

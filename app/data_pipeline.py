@@ -139,6 +139,25 @@ def _is_stale_for_recent_query(articles: list[Article], query: str, intent: str,
     return max(parsed_dates) < cutoff
 
 
+def _filter_matched_by_date(
+    matched: list[tuple[Article, float]],
+    requested_date: tuple[int, int, int] | None,
+) -> list[tuple[Article, float]]:
+    """Keep only matched articles whose published_at matches requested_date (if available)."""
+    if requested_date is None or not matched:
+        return matched
+    target_prefix = f"{requested_date[0]:04d}-{requested_date[1]:02d}-{requested_date[2]:02d}"
+    filtered: list[tuple[Article, float]] = []
+    has_any_date = False
+    for art, score in matched:
+        if not art.published_at:
+            continue
+        has_any_date = True
+        if art.published_at.strip()[:10] == target_prefix:
+            filtered.append((art, score))
+    return filtered if has_any_date else matched
+
+
 @dataclass
 class TierAttempt:
     """Audit record for a single tier in the 3-step pipeline."""
@@ -229,6 +248,7 @@ class DataPipelineService:
         intent: str,
         target_category: str | None,
         top_k: int,
+        requested_date: tuple[int, int, int] | None = None,
     ) -> tuple[list[tuple[Article, float]], list[Article], TierAttempt]:
         """Step 1: Fetch and match data from the Rsamachar API."""
         live_articles = await self.article_service.get_live_articles()
@@ -306,6 +326,9 @@ class DataPipelineService:
                     if final_hits:
                         matched = [(a, 2.0) for a in final_hits[:top_k]]
 
+        if requested_date is not None and matched:
+            matched = _filter_matched_by_date(matched, requested_date)
+
         if matched:
             return (
                 matched,
@@ -331,6 +354,7 @@ class DataPipelineService:
         intent: str,
         target_category: str | None,
         top_k: int,
+        requested_date: tuple[int, int, int] | None = None,
     ) -> tuple[list[tuple[Article, float]], list[Article], TierAttempt]:
         """Step 2: Query MySQL/MariaDB database when API returns no data."""
         if not self.database_service.is_configured:
@@ -347,12 +371,13 @@ class DataPipelineService:
 
         matched: list[tuple[Article, float]] = []
         db_corpus: list[Article] = []
+        date_kwargs = {"published_date": requested_date} if requested_date is not None else {}
 
         if intent == "breaking":
             db_arts = await self.database_service.get_articles(
-                limit=top_k, category_slug=target_category, only_breaking=True
+                limit=top_k, category_slug=target_category, only_breaking=True, **date_kwargs
             )
-            if not db_arts:
+            if not db_arts and requested_date is None:
                 db_arts = await self.database_service.get_articles(
                     limit=top_k, category_slug=target_category
                 )
@@ -360,29 +385,29 @@ class DataPipelineService:
             matched = [(a, 1.0) for a in db_arts[:top_k]]
         elif intent == "live":
             db_arts = await self.database_service.get_articles(
-                limit=top_k, category_slug=target_category, only_live=True
+                limit=top_k, category_slug=target_category, only_live=True, **date_kwargs
             )
             if not db_arts and target_category:
                 db_arts = await self.database_service.get_articles(
-                    limit=top_k, category_slug=None, only_live=True
+                    limit=top_k, category_slug=None, only_live=True, **date_kwargs
                 )
             db_corpus = db_arts
             matched = [(a, 1.0) for a in db_arts[:top_k]]
         elif intent == "category" and target_category:
             db_arts = await self.database_service.get_articles(
-                limit=top_k, category_slug=target_category
+                limit=top_k, category_slug=target_category, **date_kwargs
             )
             db_corpus = db_arts
             matched = [(a, 1.0) for a in db_arts[:top_k]]
         elif intent == "latest":
             db_arts = await self.database_service.get_articles(
-                limit=top_k, category_slug=target_category
+                limit=top_k, category_slug=target_category, **date_kwargs
             )
             db_corpus = db_arts
             matched = [(a, 1.0) for a in db_arts[:top_k]]
         else:
             db_arts = await self.database_service.search_articles(
-                query=query, category_slug=target_category, limit=max(12, top_k * 3)
+                query=query, category_slug=target_category, limit=max(12, top_k * 3), **date_kwargs
             )
             if db_arts:
                 matched = self.search_engine.search(
@@ -393,7 +418,7 @@ class DataPipelineService:
                 )
             if not matched and target_category:
                 db_arts = await self.database_service.search_articles(
-                    query=query, category_slug=None, limit=max(12, top_k * 3)
+                    query=query, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
                 )
                 if db_arts:
                     matched = self.search_engine.search(
@@ -403,6 +428,12 @@ class DataPipelineService:
                         top_k=top_k,
                     )
             db_corpus = db_arts
+
+        if requested_date is not None and matched:
+            matched = _filter_matched_by_date(matched, requested_date)
+
+        if requested_date is not None and matched:
+            matched = _filter_matched_by_date(matched, requested_date)
 
         if matched:
             return (
@@ -527,12 +558,15 @@ class DataPipelineService:
         """Execute strict 3-tier retrieval: API -> MySQL Database -> Serper Google Search API."""
         attempts: list[TierAttempt] = []
 
+        requested_date = _extract_requested_date(query)
+
         # Step 1: Call Rsamachar API
         api_matched, live_corpus, api_attempt = await self._try_api_tier(
             query=query,
             intent=intent,
             target_category=target_category,
             top_k=top_k,
+            requested_date=requested_date,
         )
         attempts.append(api_attempt)
         if api_matched:
@@ -555,6 +589,7 @@ class DataPipelineService:
             intent=intent,
             target_category=target_category,
             top_k=top_k,
+            requested_date=requested_date,
         )
         if db_matched:
             articles = [art for art, _ in db_matched]
