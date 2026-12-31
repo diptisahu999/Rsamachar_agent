@@ -17,6 +17,7 @@ from app.search_engine import (
     CATEGORY_DISPLAY_NAMES,
     ArticleSearchEngine,
     LanguageCode,
+    _extract_keywords,
     extract_remote_search_term,
 )
 from app.web_search import WebSearchResult, WebSearchService
@@ -316,6 +317,12 @@ class DataPipelineService:
                 remote_hits = await self.article_service.search_remote(
                     search=remote_term, limit=10, offset=0
                 )
+                if not remote_hits:
+                    hindi_terms = [kw for kw in _extract_keywords(query) if not kw.isascii()]
+                    if hindi_terms:
+                        remote_hits = await self.article_service.search_remote(
+                            search=hindi_terms[0], limit=10, offset=0
+                        )
                 if remote_hits:
                     cat_hits = (
                         [a for a in remote_hits if a.category.slug.lower() == target_category.lower()]

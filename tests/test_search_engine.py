@@ -91,3 +91,16 @@ def test_multilingual_search_accuracy():
         }
     )
     assert some_art.search([dummy], "So why is Ai chabot") == []
+
+    # 'UP' query should match Hindi Uttar Pradesh / UP news
+    up_art = normalize_article(
+        {
+            "id": 4709,
+            "title": "यूपी में मौसम का बदला मिजाज, लखनऊ में बारिश के आसार",
+            "description": "<p>उत्तर प्रदेश के कई जिलों में बारिश हो सकती है।</p>",
+            "full_url": "https://rsamachar.com/national/news/4709",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+    res_up = some_art.search([up_art], "mujhe UP ka news chahiye")
+    assert res_up and res_up[0][0].id == 4709

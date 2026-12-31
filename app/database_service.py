@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlparse
 from app.article_service import normalize_article
 from app.config import Settings, get_settings
 from app.models import Article
-from app.search_engine import extract_remote_search_term
+from app.search_engine import _extract_keywords, extract_remote_search_term
 
 logger = logging.getLogger(__name__)
 
@@ -305,6 +305,8 @@ class DatabaseService:
                                 "content",
                                 "body",
                                 "slug",
+                                "state",
+                                "city",
                             )
                             if col in art_cols
                         ]
@@ -315,12 +317,15 @@ class DatabaseService:
                         for tok in core.split():
                             if len(tok) >= 2 and tok not in terms:
                                 terms.append(tok)
+                        for kw in _extract_keywords(search.strip()):
+                            if len(kw) >= 2 and kw not in terms:
+                                terms.append(kw)
                         if not terms:
                             terms = [search.strip()]
 
                         if searchable and terms:
                             term_groups: list[str] = []
-                            for term in terms[:5]:
+                            for term in terms[:8]:
                                 like_val = f"%{term}%"
                                 col_ors = " OR ".join(f"a.`{col}` LIKE %s" for col in searchable)
                                 term_groups.append(f"({col_ors})")
