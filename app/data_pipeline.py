@@ -7,7 +7,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from app.article_service import ArticleService
 from app.config import Settings, get_settings
@@ -19,8 +19,12 @@ from app.search_engine import (
     LanguageCode,
     _extract_keywords,
     extract_remote_search_term,
+    strip_date_phrases,
 )
 from app.web_search import WebSearchResult, WebSearchService
+
+if TYPE_CHECKING:
+    from app.llm_service import LLMService
 
 logger = logging.getLogger(__name__)
 if not logger.handlers:
@@ -201,12 +205,14 @@ class DataPipelineService:
         database_service: DatabaseService | None = None,
         web_search_service: WebSearchService | None = None,
         search_engine: ArticleSearchEngine | None = None,
+        llm_service: LLMService | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.article_service = article_service or ArticleService(self.settings)
         self.database_service = database_service or DatabaseService(self.settings)
         self.web_search_service = web_search_service or WebSearchService(self.settings)
         self.search_engine = search_engine or ArticleSearchEngine()
+        self.llm_service = llm_service
 
     async def get_feed(
         self,
@@ -413,28 +419,50 @@ class DataPipelineService:
             db_corpus = db_arts
             matched = [(a, 1.0) for a in db_arts[:top_k]]
         else:
-            db_arts = await self.database_service.search_articles(
-                query=query, category_slug=target_category, limit=max(12, top_k * 3), **date_kwargs
-            )
-            if db_arts:
-                matched = self.search_engine.search(
-                    db_arts,
-                    query=query,
-                    category_slug=target_category,
-                    top_k=top_k,
+            search_text = strip_date_phrases(query) if requested_date is not None else query
+            if not extract_remote_search_term(search_text):
+                db_arts = await self.database_service.get_articles(
+                    limit=top_k, category_slug=target_category, **date_kwargs
                 )
-            if not matched and target_category:
+                db_corpus = db_arts
+                matched = [(a, 1.0) for a in db_arts[:top_k]]
+            else:
                 db_arts = await self.database_service.search_articles(
-                    query=query, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
+                    query=search_text, category_slug=target_category, limit=max(12, top_k * 3), **date_kwargs
                 )
                 if db_arts:
                     matched = self.search_engine.search(
                         db_arts,
-                        query=query,
-                        category_slug=None,
+                        query=search_text,
+                        category_slug=target_category,
                         top_k=top_k,
                     )
-            db_corpus = db_arts
+                if not matched and target_category:
+                    db_arts = await self.database_service.search_articles(
+                        query=search_text, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
+                    )
+                    if db_arts:
+                        matched = self.search_engine.search(
+                            db_arts,
+                            query=search_text,
+                            category_slug=None,
+                            top_k=top_k,
+                        )
+                if not matched and self.llm_service is not None and self.llm_service.active_provider():
+                    rewritten = await self.llm_service.extract_search_keywords(search_text)
+                    if rewritten:
+                        rw_arts = await self.database_service.search_articles(
+                            query=rewritten, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
+                        )
+                        if rw_arts:
+                            matched = self.search_engine.search(
+                                rw_arts,
+                                query=rewritten,
+                                category_slug=None,
+                                top_k=top_k,
+                            )
+                            db_arts = rw_arts
+                db_corpus = db_arts
 
         if requested_date is not None and matched:
             matched = _filter_matched_by_date(matched, requested_date)

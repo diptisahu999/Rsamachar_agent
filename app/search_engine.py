@@ -110,7 +110,10 @@ _STOPWORDS = {
     "a", "an", "in", "on", "at", "for", "of", "to", "from", "with", "by", "and", "or", "any",
     "please", "can", "you", "do", "does", "did", "have", "has", "article", "articles", "update",
     "updates", "headline", "headlines", "new", "stay", "lateast",
+    "breaking", "brenking", "breking", "braking", "live", "laiv",
     "so", "then", "just", "well", "okay", "ok", "very", "really", "actually", "basically",
+    "happened", "happening", "going", "want", "need", "know", "something", "anything",
+    "detail", "details", "info", "information", "tell",
     # Hinglish
     "kya", "kiya", "kaun", "kab", "kahan", "kaise", "kyu", "kyun", "kitna", "kitne", "kitni", "batao",
     "bataye", "bataiye", "dikhao", "dikhaye", "sunao", "hai", "hain", "he", "tha", "the", "thi", "hua",
@@ -118,12 +121,14 @@ _STOPWORDS = {
     "khabar", "khabre", "khabren", "samachar", "aaj", "taza", "taaza", "taja", "baare", "bare", "wala",
     "wali", "wale", "mile", "mila", "mili", "huaa", "nayi", "naya", "naye",
     "mujhe", "mujhko", "chahiye", "chaiye", "chahie", "dijiye", "kal", "parso", "parson", "paso",
-    "yesterday",
+    "yesterday", "raha", "rahi", "rahe", "chal", "chalta", "karo", "abhi", "kuch", "nahi", "nhi",
+    "bhi", "toh", "sirf", "bas", "janna", "batana",
     # Hindi
     "क्या", "कौन", "कब", "कहाँ", "कहां", "कैसे", "क्यों", "कितना", "कितने", "कितनी", "बताओ",
     "बताएं", "बताइए", "दिखाओ", "है", "हैं", "था", "थे", "थी", "हुआ", "हुई", "हुए", "में", "पर",
     "को", "का", "की", "के", "से", "और", "या", "कोई", "खबर", "खबरें", "समाचार", "आज", "ताजा",
-    "ताज़ा", "कल", "परसों", "मुझे", "चाहिए", "दीजिए", "बारे", "वाला", "वाली", "वाले", "पर", "ने", "लिए", "इस", "उस", "से", "तथा",
+    "ताज़ा", "कल", "परसों", "मुझे", "चाहिए", "दीजिए", "रहा", "रही", "रहे", "जानना", "चाहते",
+    "बारे", "वाला", "वाली", "वाले", "पर", "ने", "लिए", "इस", "उस", "से", "तथा", "ब्रेकिंग", "लाइव",
 }
 
 _HINGLISH_MARKERS = {
@@ -260,6 +265,46 @@ _CONCEPT_EXPANSIONS: dict[str, list[str]] = {
     "dharm": ["धर्म-समाज", "धर्म"],
     "lifestyle": ["लाइफस्टाइल", "सेहत"],
     "police": ["पुलिस"],
+    "weather": ["मौसम", "बारिश", "सर्दी", "गर्मी", "कोहरा"],
+    "mausam": ["मौसम", "बारिश", "सर्दी", "गर्मी"],
+    "rain": ["बारिश", "मौसम", "मानसून"],
+    "barish": ["बारिश", "मौसम"],
+    "farmer": ["किसान", "कृषि", "खेती"],
+    "farmers": ["किसान", "कृषि", "खेती"],
+    "kisan": ["किसान", "कृषि"],
+    "election": ["चुनाव", "मतदान", "वोट"],
+    "elections": ["चुनाव", "मतदान", "वोट"],
+    "chunav": ["चुनाव", "मतदान"],
+    "accident": ["हादसा", "दुर्घटना", "मौत"],
+    "hadsa": ["हादसा", "दुर्घटना"],
+    "murder": ["हत्या", "हत्याकांड", "मर्डर"],
+    "hatya": ["हत्या", "हत्याकांड"],
+    "arrest": ["गिरफ्तार", "गिरफ्तारी", "हिरासत"],
+    "arrested": ["गिरफ्तार", "हिरासत"],
+    "giraftar": ["गिरफ्तार", "हिरासत"],
+    "school": ["स्कूल", "विद्यालय", "छात्र"],
+    "exam": ["परीक्षा", "रिजल्ट", "एग्जाम"],
+    "job": ["नौकरी", "भर्ती", "रोजगार"],
+    "jobs": ["नौकरी", "भर्ती", "रोजगार"],
+    "road": ["सड़क", "हाईवे", "टोल"],
+    "highway": ["हाईवे", "फोरलेन", "सड़क"],
+    "budget": ["बजट", "टैक्स", "वित्त"],
+    "tax": ["टैक्स", "जीएसटी", "gst"],
+    "army": ["सेना", "फौज", "वायुसेना"],
+    "pakistan": ["पाकिस्तान"],
+    "china": ["चीन"],
+    "russia": ["रूस"],
+    "ukraine": ["यूक्रेन"],
+    "america": ["अमेरिका", "ट्रंप", "us"],
+    "usa": ["अमेरिका", "ट्रंप", "us"],
+    "trump": ["ट्रंप", "अमेरिका"],
+    "israel": ["इजराइल", "इजरायल"],
+    "iran": ["ईरान"],
+    "flight": ["फ्लाइट", "एयरपोर्ट", "विमान"],
+    "airport": ["एयरपोर्ट", "फ्लाइट", "विमान"],
+    "fire": ["आग", "फायरिंग"],
+    "price": ["कीमत", "कीमतें", "दाम", "भाव", "रेट"],
+    "rate": ["रेट", "भाव", "कीमत"],
     "breaking": ["ब्रेकिंग"],
     "live": ["लाइव", "live"],
     # Hindi -> English / Hinglish reverse triggers for English queries
@@ -478,15 +523,37 @@ def _extract_keywords(query: str) -> list[str]:
     return keywords
 
 
+_ISO_DATE_TEXT_RE = re.compile(r"\b20\d{2}[-/]\d{1,2}[-/]\d{1,2}\b")
+_DMY_NUM_TEXT_RE = re.compile(r"\b\d{1,2}[-/]\d{1,2}[-/]20\d{2}\b")
+_DMY_MONTH_TEXT_RE = re.compile(
+    r"\b\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+20\d{2})?\b",
+    re.IGNORECASE,
+)
+_MDY_MONTH_TEXT_RE = re.compile(
+    r"\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:,?\s+20\d{2})?\b",
+    re.IGNORECASE,
+)
+
+
+def strip_date_phrases(query: str) -> str:
+    """Remove explicit date expressions like '12 dec' or '2026-12-12' from a query."""
+    cleaned = _ISO_DATE_TEXT_RE.sub(" ", query)
+    cleaned = _DMY_NUM_TEXT_RE.sub(" ", cleaned)
+    cleaned = _DMY_MONTH_TEXT_RE.sub(" ", cleaned)
+    cleaned = _MDY_MONTH_TEXT_RE.sub(" ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def extract_remote_search_term(query: str) -> str:
     """Extract clean core search keywords for Rsamachar API's ?search= query param."""
-    tokens = [tok for tok in _TOKEN_RE.findall(query) if len(tok) >= 2 and tok.lower() not in _STOPWORDS]
-    return " ".join(tokens) if tokens else query.strip()
+    no_dates = strip_date_phrases(query)
+    tokens = [tok for tok in _TOKEN_RE.findall(no_dates) if len(tok) >= 2 and tok.lower() not in _STOPWORDS]
+    return " ".join(tokens) if tokens else no_dates.strip()
 
 
 def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, str | None]:
     """Classify the user's intent and optional target category slug."""
-    q_low = query.strip().lower()
+    q_low = strip_date_phrases(query).lower()
     tokens = [tok.lower() for tok in _TOKEN_RE.findall(q_low)]
     meaningful = [t for t in tokens if t not in _STOPWORDS]
 
@@ -514,16 +581,22 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
         if not meaningful:
             return "category", resolved_cat
 
-    # Check if user is purely asking for breaking news or live updates (including common typos like brenking/breking)
+    # Check if user is purely asking for breaking news or live updates (without a specific topic/city like 'surat')
     breaking_words = {"breaking", "brenking", "breking", "braking", "ब्रेकिंग"}
     is_breaking_query = any(
         w in breaking_words or (len(w) >= 6 and SequenceMatcher(None, w, "breaking").ratio() >= 0.78)
         for w in tokens
     )
-    if is_breaking_query and len(meaningful) <= 2:
+    non_breaking_meaningful = [
+        t for t in meaningful
+        if t not in breaking_words and not (len(t) >= 6 and SequenceMatcher(None, t, "breaking").ratio() >= 0.78)
+    ]
+    if is_breaking_query and not non_breaking_meaningful:
         return "breaking", category_filter
 
-    if any(w in tokens for w in {"live", "laiv", "लाइव"}) and len(meaningful) <= 2:
+    live_words = {"live", "laiv", "लाइव"}
+    non_live_meaningful = [t for t in meaningful if t not in live_words]
+    if any(w in tokens for w in live_words) and not non_live_meaningful:
         return "live", category_filter
 
     # Check if query is a pure category browse request (e.g., "politics news", "मनोरंजन की खबरें")
@@ -532,7 +605,7 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
         if tok in _CATEGORY_ALIASES:
             matched_cat = _CATEGORY_ALIASES[tok]
             break
-    if matched_cat and len(meaningful) <= 2:
+    if matched_cat and all(t in _CATEGORY_ALIASES for t in meaningful):
         # Preserve an explicit category_filter slug passed by the UI/caller when present.
         if category_filter and category_filter.strip():
             return "category", category_filter.strip().lower()

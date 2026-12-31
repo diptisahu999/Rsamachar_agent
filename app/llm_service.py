@@ -106,6 +106,30 @@ class LLMService:
             logger.warning("LLM provider '%s' failed, falling back to hybrid search: %s", provider, exc)
             return None
 
+    async def extract_search_keywords(self, query: str) -> str | None:
+        """Convert a natural-language question into concise Hindi/English DB search keywords."""
+        provider = self.active_provider()
+        if not provider or not query.strip():
+            return None
+        system_prompt = (
+            "Extract 2 to 5 concise search keywords in BOTH Hindi (Devanagari) and English "
+            "for searching a Hindi news database. Reply ONLY with comma-separated keywords, nothing else."
+        )
+        user_prompt = f"Question: {query.strip()}"
+        try:
+            if provider == "anthropic":
+                text = await self._call_anthropic(system_prompt, user_prompt, [])
+            elif provider == "gemini":
+                text = await asyncio.to_thread(self._call_gemini, system_prompt, user_prompt, [])
+            elif provider == "openai":
+                text = await asyncio.to_thread(self._call_openai, system_prompt, user_prompt, [])
+            else:
+                return None
+            cleaned = " ".join(part.strip() for part in (text or "").replace("\n", ",").split(",") if part.strip())
+            return cleaned[:120] or None
+        except Exception:
+            return None
+
     async def stream_answer(
         self,
         query: str,

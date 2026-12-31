@@ -33,10 +33,13 @@ def test_intent_detection():
     assert detect_intent("aaj ki khabar")[0] == "latest"
     assert detect_intent("aaj ka taja khabar kiya he")[0] == "latest"
     assert detect_intent("mujhe paso ka news chahiye")[0] == "latest"
+    assert detect_intent("mujhe 12 dec ka news chahiye")[0] == "latest"
     assert detect_intent("hello today news")[0] == "latest"
     assert detect_intent("breaking news dikhao")[0] == "breaking"
     assert detect_intent("what is the brenking news")[0] == "breaking"
+    assert detect_intent("brenking news of surat")[0] == "search"
     assert detect_intent("live update")[0] == "live"
+    assert detect_intent("live news of surat")[0] == "search"
     assert detect_intent("politics news") == ("category", "politics")
     assert detect_intent("khel") == ("category", "sports")
     assert detect_intent("खेल") == ("category", "sports")
@@ -104,3 +107,7 @@ def test_multilingual_search_accuracy():
     )
     res_up = some_art.search([up_art], "mujhe UP ka news chahiye")
     assert res_up and res_up[0][0].id == 4709
+
+    # 'brenking news of surat' should search Surat (6057/6056) and NOT return non-Surat articles
+    res_surat = engine.search(articles, "brenking news of surat")
+    assert res_surat and res_surat[0][0].id == 6056

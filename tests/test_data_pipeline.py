@@ -406,6 +406,73 @@ def test_pipeline_parso_query_filters_api_and_queries_db_for_two_days_ago():
     assert [(a.tier, a.status) for a in res.attempts] == [("api", "miss"), ("database", "hit")]
 
 
+def test_pipeline_explicit_date_query_fetches_db_by_date_and_llm_rewrites_unknown_topic():
+    from app.llm_service import LLMService
+
+    settings = Settings(_env_file=None, llm_provider="anthropic", anthropic_auth_token="sk-test")
+    dec12_art = normalize_article(
+        {
+            "id": 8801,
+            "title": "12 December Headline",
+            "description": "<p>Important event on 12 December.</p>",
+            "full_url": "https://rsamachar.com/national/news/8801",
+            "published_at": "2026-12-12T09:00:00",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+    kisan_art = normalize_article(
+        {
+            "id": 8802,
+            "title": "किसान आंदोलन और कृषि नीति पर बड़ी बैठक",
+            "description": "<p>किसानों के मुद्दों पर सरकार ने बैठक की।</p>",
+            "full_url": "https://rsamachar.com/national/news/8802",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    class StubDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def get_articles(self, published_date=None, **kwargs):
+            if published_date == (2026, 12, 12):
+                return [dec12_art]
+            return []
+
+        async def search_articles(self, query: str, **kwargs):
+            if "किसान" in query:
+                return [kisan_art]
+            return []
+
+    class StubLLM(LLMService):
+        async def extract_search_keywords(self, query: str):
+            return "किसान आंदोलन कृषि"
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=StubDB(settings),
+        web_search_service=_StubWebSearchService(settings),
+        llm_service=StubLLM(settings),
+    )
+
+    # 1. Explicit date query ("mujhe 12 dec ka news chahiye") -> intent="latest" + published_date=(2026, 12, 12)
+    from app.search_engine import detect_intent
+
+    intent_12, cat_12 = detect_intent("mujhe 12 dec ka news chahiye")
+    assert intent_12 == "latest"
+    res_12 = asyncio.run(pipeline.retrieve("mujhe 12 dec ka news chahiye", intent=intent_12, target_category=cat_12))
+    assert res_12.tier == "database"
+    assert res_12.articles[0].id == 8801
+
+    # 2. Natural question needing keyword rewrite -> LLM extracts Hindi keywords -> DB returns kisan_art
+    res_kisan = asyncio.run(pipeline.retrieve("what is happening with agriculture agitation?", intent="search"))
+    assert res_kisan.tier == "database"
+    assert res_kisan.articles[0].id == 8802
+
+
+
 
 
 

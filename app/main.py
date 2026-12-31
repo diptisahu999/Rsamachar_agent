@@ -83,6 +83,7 @@ def create_app(
         database_service=db_svc,
         web_search_service=web_svc,
         search_engine=search_engine,
+        llm_service=llm_svc,
     )
 
     @asynccontextmanager
