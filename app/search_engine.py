@@ -166,6 +166,19 @@ _CONCEPT_EXPANSIONS: dict[str, list[str]] = {
     "jharkhand": ["झारखंड", "रांची", "धनबाद", "जमशेदपुर", "jharkhand"],
     "chhattisgarh": ["छत्तीसगढ़", "रायपुर", "बिलासपुर", "chhattisgarh"],
     "assam": ["असम", "गुवाहाटी", "assam"],
+    "tamil": ["तमिलनाडु", "चेन्नई"],
+    "andhra": ["आंध्र प्रदेश", "अमरावती", "विशाखापत्तनम"],
+    "telangana": ["तेलंगाना", "हैदराबाद"],
+    "hyderabad": ["हैदराबाद", "तेलंगाना"],
+    "goa": ["गोवा", "पणजी"],
+    "himachal": ["हिमाचल", "हिमाचल प्रदेश", "शिमला"],
+    "uttarakhand": ["उत्तराखंड", "देहरादून", "मसूरी"],
+    "jammu": ["जम्मू", "कश्मीर"],
+    "kashmir": ["कश्मीर", "श्रीनगर", "जम्मू"],
+    "chandigarh": ["चंडीगढ़", "पंजाब", "हरियाणा"],
+    "education": ["शिक्षा", "स्कूल", "कॉलेज", "छात्र", "परीक्षा", "बोर्ड", "यूनिवर्सिटी", "रिजल्ट", "भर्ती", "education"],
+    "shiksha": ["शिक्षा", "स्कूल", "कॉलेज", "छात्र", "परीक्षा"],
+    "study": ["पढ़ाई", "शिक्षा", "स्कूल", "कॉलेज", "छात्र"],
     "lucknow": ["लखनऊ", "यूपी", "उत्तर प्रदेश"],
     "kanpur": ["कानपुर", "यूपी", "उत्तर प्रदेश"],
     "noida": ["नोएडा", "यूपी", "उत्तर प्रदेश"],
@@ -363,6 +376,9 @@ _CATEGORY_ALIASES: dict[str, str] = {
     "lifestyle": "life-style",
     "life-style": "life-style",
     "लाइफस्टाइल": "life-style",
+    "education": "education",
+    "shiksha": "education",
+    "शिक्षा": "education",
     "yog": "yog",
     "yoga": "yog",
     "योग": "yog",
@@ -386,6 +402,7 @@ CATEGORY_DISPLAY_NAMES: dict[str, str] = {
     "dharm-samaj": "धर्म-समाज",
     "life-style": "लाइफस्टाइल",
     "lifestyle": "लाइफस्टाइल",
+    "education": "शिक्षा",
     "yog": "योग",
     "literature-world": "साहित्य",
     "rashifal": "राशिफल",
@@ -611,6 +628,8 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
             return "category", category_filter.strip().lower()
         return "category", matched_cat
 
+    effective_cat = category_filter or matched_cat
+
     # General latest headlines request
     latest_phrases = {
         "latest", "lateast", "headlines", "headline", "top", "all", "today", "aaj", "taza", "taaza", "taja",
@@ -618,9 +637,9 @@ def detect_intent(query: str, category_filter: str | None = None) -> tuple[str, 
         "ताजा", "ताज़ा", "कल", "परसों", "मुख्य", "सभी", "सारी",
     }
     if not meaningful or (len(meaningful) <= 2 and all(t in latest_phrases for t in meaningful)):
-        return "latest", category_filter
+        return "latest", effective_cat
 
-    return "search", category_filter
+    return "search", effective_cat
 
 
 def _term_in_text(term: str, text: str) -> bool:
@@ -707,7 +726,9 @@ class ArticleSearchEngine:
             tf = _char_wb_ngrams(search_blob)
             for gram in tf:
                 df[gram] += 1
-            docs_meta.append((art, search_blob, roman_title, f"{roman_title} {roman_cat} {roman_body}", tf))
+            docs_meta.append(
+                (art, search_blob, roman_title, f"{roman_title} {roman_cat} {art.category.slug.lower()} {roman_body}", tf)
+            )
 
         n_docs = len(docs_meta)
         self._idf = {gram: math.log((1.0 + n_docs) / (1.0 + count)) + 1.0 for gram, count in df.items()}
@@ -809,7 +830,7 @@ class ArticleSearchEngine:
             item = self._indexed[idx]
             art = item.article
             title_low = art.title.lower()
-            body_low = art.clean_text.lower()
+            body_low = f"{art.clean_text} {art.category.name} {art.category.slug}".lower()
 
             score = self._cosine(q_vec, item.tfidf_vec) * 3.0
 

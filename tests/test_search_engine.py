@@ -44,6 +44,8 @@ def test_intent_detection():
     assert detect_intent("khel") == ("category", "sports")
     assert detect_intent("खेल") == ("category", "sports")
     assert detect_intent("sports news") == ("category", "sports")
+    assert detect_intent("education news") == ("category", "education")
+    assert detect_intent("UP crime news") == ("search", "crime-kanun")
     assert detect_intent("लाइफस्टाइल की खबरें दिखाओ", category_filter="life-style") == ("category", "life-style")
     assert detect_intent("lifestyle news") == ("category", "life-style")
     assert detect_intent("Bihar train news")[0] == "search"
@@ -111,3 +113,28 @@ def test_multilingual_search_accuracy():
     # 'brenking news of surat' should search Surat (6057/6056) and NOT return non-Surat articles
     res_surat = engine.search(articles, "brenking news of surat")
     assert res_surat and res_surat[0][0].id == 6056
+
+    # State + category ('UP crime news') and 'education news' should match relevant Hindi articles
+    crime_up_art = normalize_article(
+        {
+            "id": 9101,
+            "title": "कानपुर में पुलिस ने दो आरोपियों को किया गिरफ्तार",
+            "description": "<p>यूपी पुलिस की कार्रवाई जारी है।</p>",
+            "full_url": "https://rsamachar.com/crime-kanun/news/9101",
+            "category": {"name": "क्राइम-कानून", "slug": "crime-kanun"},
+        }
+    )
+    res_up_crime = some_art.search([crime_up_art], "UP crime news")
+    assert res_up_crime and res_up_crime[0][0].id == 9101
+
+    edu_art = normalize_article(
+        {
+            "id": 9102,
+            "title": "बोर्ड परीक्षा और स्कूल छात्रों के लिए नया अपडेट",
+            "description": "<p>शिक्षा विभाग ने नया कार्यक्रम जारी किया।</p>",
+            "full_url": "https://rsamachar.com/national/news/9102",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+    res_edu = some_art.search([edu_art], "education news")
+    assert res_edu and res_edu[0][0].id == 9102

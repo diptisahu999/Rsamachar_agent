@@ -472,6 +472,67 @@ def test_pipeline_explicit_date_query_fetches_db_by_date_and_llm_rewrites_unknow
     assert res_kisan.articles[0].id == 8802
 
 
+def test_pipeline_education_date_and_state_search_across_api_db_and_web():
+    settings = Settings(_env_file=None, tavily_api_key="tvly-test-key", web_search_enabled=True)
+    edu_art = normalize_article(
+        {
+            "id": 8850,
+            "title": "यूपी बोर्ड परीक्षा 2026 के लिए नई गाइडलाइन जारी",
+            "description": "<p>उत्तर प्रदेश में छात्रों और स्कूलों के लिए शिक्षा विभाग का आदेश।</p>",
+            "full_url": "https://rsamachar.com/national/news/8850",
+            "published_at": "2026-12-30T10:00:00",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    class EduDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def get_articles(self, category_slug=None, published_date=None, **kwargs):
+            return []
+
+        async def search_articles(self, query: str, published_date=None, **kwargs):
+            if published_date == (2026, 12, 30) and ("education" in query.lower() or "शिक्षा" in query):
+                return [edu_art]
+            return []
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=EduDB(settings),
+        web_search_service=_StubWebSearchService(settings),
+    )
+    from app.search_engine import detect_intent
+
+    intent_edu, cat_edu = detect_intent("30 dec education news")
+    assert intent_edu == "category"
+    assert cat_edu == "education"
+    res_db = asyncio.run(pipeline.retrieve("30 dec education news", intent=intent_edu, target_category=cat_edu))
+    assert res_db.tier == "database"
+    assert res_db.articles[0].id == 8850
+
+    # If DB has no match for another date (31 dec), falls through to Step 3 Web Search with resolved date
+    captured_queries = []
+
+    class CapturingWeb(WebSearchService):
+        async def search(self, query: str, language="en", max_results=None):
+            captured_queries.append(query)
+            return [WebSearchResult(title="31 Dec Education News", url="https://example.com/edu", snippet="Exam update")]
+
+    pipeline2 = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=EduDB(settings),
+        web_search_service=CapturingWeb(settings),
+    )
+    res_web = asyncio.run(pipeline2.retrieve("31 dec education news", intent="category", target_category="education"))
+    assert res_web.tier == "google_search"
+    assert "2026-12-31" in captured_queries[0]
+
+
+
 
 
 

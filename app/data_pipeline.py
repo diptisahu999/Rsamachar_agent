@@ -313,6 +313,10 @@ class DataPipelineService:
                     ]
                     matched_arts = cat_filtered or remote_hits
             matched = [(a, 1.0) for a in matched_arts[:top_k]]
+            if not matched and live_articles:
+                matched = self.search_engine.search(
+                    live_articles, query=query, category_slug=None, top_k=top_k
+                )
         elif intent == "latest":
             if live_articles:
                 matched_arts = live_articles[:top_k]
@@ -430,6 +434,16 @@ class DataPipelineService:
             )
             db_corpus = db_arts
             matched = [(a, 1.0) for a in db_arts[:top_k]]
+            if not matched:
+                # If DB lacks a dedicated category slug (e.g. 'education'), search articles by topic keywords.
+                kw_arts = await self.database_service.search_articles(
+                    query=target_category, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
+                )
+                if kw_arts:
+                    matched = self.search_engine.search(
+                        kw_arts, query=target_category, category_slug=None, top_k=top_k
+                    )
+                    db_corpus = kw_arts
         elif intent == "latest":
             db_arts = await self.database_service.get_articles(
                 limit=top_k, category_slug=target_category, **date_kwargs
@@ -560,6 +574,18 @@ class DataPipelineService:
         if intent == "category" and target_category:
             cat_hi = CATEGORY_DISPLAY_NAMES.get(target_category.lower(), target_category)
             web_query = f"{target_category} {cat_hi} news"
+        requested_date = _extract_requested_date(query)
+        if requested_date is not None:
+            date_iso = f"{requested_date[0]:04d}-{requested_date[1]:02d}-{requested_date[2]:02d}"
+            if re.search(r"\b(parso|parson|paso|kal|yesterday)\b|कल|परसों", web_query, re.IGNORECASE):
+                web_query = re.sub(
+                    r"\b(parso|parson|paso|kal|yesterday)\b|कल|परसों",
+                    date_iso,
+                    web_query,
+                    flags=re.IGNORECASE,
+                )
+            elif date_iso not in web_query:
+                web_query = f"{web_query} {date_iso}"
 
         results = await self.web_search_service.search(
             query=web_query,
