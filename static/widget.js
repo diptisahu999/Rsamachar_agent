@@ -355,15 +355,19 @@
 
     const renderCards = (articles) => {
       cardsWrap.innerHTML = "";
-      (articles || []).slice(0, 2).forEach((art) => {
-        const card = document.createElement("div");
-        card.className = "card";
-        card.innerHTML = `
-          <div class="card-title">${escapeHtml(art.title)}</div>
-          <a href="${escapeHtml(art.full_url)}" target="_blank" rel="noopener noreferrer">Read full story ↗</a>
-        `;
-        cardsWrap.appendChild(card);
-      });
+      (articles || [])
+        .filter((art) => art && Number(art.id) > 0 && art.category_slug !== "web-search")
+        .slice(0, 2)
+        .forEach((art) => {
+          const card = document.createElement("div");
+          card.className = "card";
+          const url = art.full_url && art.full_url.trim() ? art.full_url.trim() : "https://rsamachar.com/";
+          card.innerHTML = `
+            <div class="card-title">${escapeHtml(art.title)}</div>
+            <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Read full story (${escapeHtml(url)}) ↗</a>
+          `;
+          cardsWrap.appendChild(card);
+        });
     };
 
     const timer = setInterval(() => {
@@ -404,14 +408,16 @@
         if (!dataLines.length) return;
         const payload = JSON.parse(dataLines.join("\n"));
         if (ev === "start") {
-          pendingArticles = payload.articles || [];
+          const isWeb = payload.data_tier === "google_search" || payload.source === "web_search";
+          pendingArticles = isWeb ? [] : (payload.articles || []);
         } else if (ev === "delta") {
           const chunk = payload.text || "";
           fullReply += chunk;
           queue += chunk;
         } else if (ev === "done") {
           finalMeta = payload;
-          pendingArticles = payload.articles || [];
+          const isWeb = payload.data_tier === "google_search" || payload.source === "web_search";
+          pendingArticles = isWeb ? [] : (payload.articles || []);
         }
       };
 

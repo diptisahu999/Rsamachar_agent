@@ -97,6 +97,14 @@ def normalize_article(raw: dict[str, Any]) -> Article:
     else:
         published_at = None
 
+    raw_url = str(raw.get("full_url") or "").strip()
+    if raw_url.startswith("/"):
+        full_url = f"https://rsamachar.com{raw_url}"
+    elif raw_url:
+        full_url = raw_url
+    else:
+        full_url = "https://rsamachar.com/"
+
     return Article(
         id=int(raw["id"]),
         title=str(raw.get("title") or "").strip(),
@@ -107,7 +115,7 @@ def normalize_article(raw: dict[str, Any]) -> Article:
         clean_text=clean_text,
         paragraphs=paragraphs,
         summary=summary,
-        full_url=str(raw.get("full_url") or "").strip(),
+        full_url=full_url,
         index=int(raw.get("index") or 0),
         thumbnail_url=raw.get("thumbnail_url"),
         image_url=raw.get("image_url"),

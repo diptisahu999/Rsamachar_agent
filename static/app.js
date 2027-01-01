@@ -76,6 +76,12 @@ function renderSuggestions(items) {
   });
 }
 
+function filterOwnSiteArticles(articles) {
+  return (articles || []).filter(
+    (art) => art && Number(art.id) > 0 && art.category_slug !== "web-search"
+  );
+}
+
 function createArticleCard(article) {
   const card = document.createElement("article");
   card.className = "article-card";
@@ -91,6 +97,7 @@ function createArticleCard(article) {
   const liveBadge = article.is_live_blog
     ? `<span class="badge badge-live">${escapeHtml(article.live_status || "LIVE")}</span>`
     : "";
+  const articleUrl = article.full_url && article.full_url.trim() ? article.full_url.trim() : "https://rsamachar.com/";
 
   card.innerHTML = `
     ${imgHtml}
@@ -102,8 +109,8 @@ function createArticleCard(article) {
       </div>
       <div class="article-title">${escapeHtml(article.title)}</div>
       <div class="article-summary">${escapeHtml(article.summary)}</div>
-      <a class="article-link" href="${escapeHtml(article.full_url)}" target="_blank" rel="noopener noreferrer">
-        पूरा पढ़ें / Read More ↗
+      <a class="article-link" href="${escapeHtml(articleUrl)}" target="_blank" rel="noopener noreferrer">
+        पूरा पढ़ें / Read More (${escapeHtml(articleUrl)}) ↗
       </a>
     </div>
   `;
@@ -185,10 +192,11 @@ function appendMessage(role, text, articles = [], meta = "") {
   bubble.innerHTML = formatMessageText(text);
   row.appendChild(bubble);
 
-  if (articles && articles.length > 0) {
+  const ownArticles = filterOwnSiteArticles(articles);
+  if (ownArticles.length > 0) {
     const grid = document.createElement("div");
     grid.className = "cards-grid";
-    articles.forEach((art) => grid.appendChild(createArticleCard(art)));
+    ownArticles.forEach((art) => grid.appendChild(createArticleCard(art)));
     row.appendChild(grid);
   }
 
@@ -282,10 +290,11 @@ function createStreamingMessage() {
         speakBtn = createSpeakButton(() => displayedText);
         metaEl.appendChild(speakBtn);
       }
-      if (pendingCards && pendingCards.length > 0) {
+      const ownCards = filterOwnSiteArticles(pendingCards);
+      if (ownCards.length > 0) {
         const grid = document.createElement("div");
         grid.className = "cards-grid";
-        pendingCards.forEach((art) => grid.appendChild(createArticleCard(art)));
+        ownCards.forEach((art) => grid.appendChild(createArticleCard(art)));
         cardsContainer.appendChild(grid);
       }
       chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -383,14 +392,16 @@ async function sendMessage(text) {
       const payload = JSON.parse(dataLines.join("\n"));
 
       if (eventName === "start") {
-        streamView.setCards(payload.articles || []);
+        const isWebSource = payload.data_tier === "google_search" || payload.source === "web_search";
+        streamView.setCards(isWebSource ? [] : (payload.articles || []));
       } else if (eventName === "delta") {
         const chunk = payload.text || "";
         fullReply += chunk;
         streamView.pushText(chunk);
       } else if (eventName === "done") {
         finalMeta = payload;
-        streamView.setCards(payload.articles || []);
+        const isWebSource = payload.data_tier === "google_search" || payload.source === "web_search";
+        streamView.setCards(isWebSource ? [] : (payload.articles || []));
       }
     };
 

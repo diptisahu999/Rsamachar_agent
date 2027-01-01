@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
+from datetime import datetime
 
 import httpx
 
@@ -56,11 +57,13 @@ class LLMService:
             system_prompt = self._build_system_prompt(language, has_articles=True, is_web=is_web)
             context_block = self._format_articles_context(articles)
             label = "Live Web Search Context" if is_web else "Rsamachar Articles Context"
+            today_str = datetime.now().strftime("%Y-%m-%d")
             user_prompt = (
+                f"Today's Date: {today_str}\n"
                 f"User Question: {query}\n\n"
                 f"{label}:\n{context_block}\n\n"
-                "Give a direct, concise, factual answer using ONLY the context above (including exact rates, dates, "
-                "numbers, and source names when available). Do not mention internal feed searches, Rsamachar restrictions, or missing articles."
+                "Give a direct, concise, factual answer using the context above (including exact rates, dates, "
+                "and numbers when available). Do not complain about mixed search results, date ambiguity, internal feed searches, or missing articles."
             )
             return system_prompt, user_prompt
 

@@ -163,11 +163,15 @@ class DatabaseService:
             cat_slug = cat_name.get("slug", cat_slug)
             cat_name = cat_name.get("name", "समाचार")
 
+        base_url = self.settings.mysql_base_article_url.rstrip("/") or "https://rsamachar.com"
         full_url = str(norm_row.get("full_url") or norm_row.get("url") or "").strip()
         if not full_url and norm_row.get("slug"):
-            base = self.settings.mysql_base_article_url.rstrip("/")
             slug = str(norm_row["slug"]).lstrip("/")
-            full_url = f"{base}/{cat_slug}/news/{slug}"
+            full_url = f"{base_url}/{cat_slug}/news/{slug}"
+        elif full_url.startswith("/"):
+            full_url = f"{base_url}{full_url}"
+        elif not full_url:
+            full_url = f"{base_url}/"
 
         thumbnail_url = self._resolve_media_url(norm_row.get("thumbnail_url") or norm_row.get("thumbnail"))
         image_url = self._resolve_media_url(norm_row.get("image_url") or norm_row.get("image"))
