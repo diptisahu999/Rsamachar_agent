@@ -138,3 +138,15 @@ def test_multilingual_search_accuracy():
     )
     res_edu = some_art.search([edu_art], "education news")
     assert res_edu and res_edu[0][0].id == 9102
+
+    # Cricket query 'ind vs SL t20 odisah match' must NOT false-match IndiGo / Air India flight news
+    indigo_art = normalize_article(
+        {
+            "id": 9103,
+            "title": "श्रीनगर एयरपोर्ट पर रात की उड़ानों पर रोक, IndiGo और Air India Express की कई फ्लाइट्स रद्द",
+            "description": "<p>जम्मू-कश्मीर में भारी बर्फबारी के कारण IndiGo और Air India Express की उड़ानें रद्द।</p>",
+            "full_url": "https://rsamachar.com/business/news/9103",
+            "category": {"name": "बिजनेस", "slug": "business"},
+        }
+    )
+    assert some_art.search([indigo_art], "ind vs SL t20 odisah match") == []

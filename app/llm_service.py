@@ -111,8 +111,10 @@ class LLMService:
         if not provider or not query.strip():
             return None
         system_prompt = (
-            "Extract 2 to 5 concise search keywords in BOTH Hindi (Devanagari) and English "
-            "for searching a Hindi news database. Reply ONLY with comma-separated keywords, nothing else."
+            "Extract 2 to 4 core subject keywords in Hindi (Devanagari) and English for searching a news database. "
+            "Include ONLY specific entities, places, people, or topics from the question. "
+            "NEVER include generic words like news, update, latest, report, AI, न्यूज़, खबर, अपडेट, समाचार, ताजा. "
+            "Reply ONLY with comma-separated keywords, nothing else."
         )
         user_prompt = f"Question: {query.strip()}"
         try:

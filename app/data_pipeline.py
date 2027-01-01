@@ -482,17 +482,25 @@ class DataPipelineService:
                         )
                 if not matched and self.llm_service is not None and self.llm_service.active_provider():
                     rewritten = await self.llm_service.extract_search_keywords(search_text)
-                    if rewritten:
+                    cleaned_rw = extract_remote_search_term(rewritten or "")
+                    if cleaned_rw:
                         rw_arts = await self.database_service.search_articles(
-                            query=rewritten, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
+                            query=cleaned_rw, category_slug=None, limit=max(12, top_k * 3), **date_kwargs
                         )
                         if rw_arts:
                             matched = self.search_engine.search(
                                 rw_arts,
-                                query=rewritten,
+                                query=search_text,
                                 category_slug=None,
                                 top_k=top_k,
                             )
+                            if not matched and len(extract_remote_search_term(search_text).split()) <= 2:
+                                matched = self.search_engine.search(
+                                    rw_arts,
+                                    query=cleaned_rw,
+                                    category_slug=None,
+                                    top_k=top_k,
+                                )
                             db_arts = rw_arts
                 db_corpus = db_arts
 

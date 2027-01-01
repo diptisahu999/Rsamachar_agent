@@ -113,7 +113,7 @@ _STOPWORDS = {
     "breaking", "brenking", "breking", "braking", "live", "laiv",
     "so", "then", "just", "well", "okay", "ok", "very", "really", "actually", "basically",
     "happened", "happening", "going", "want", "need", "know", "something", "anything",
-    "detail", "details", "info", "information", "tell",
+    "detail", "details", "info", "information", "tell", "vs", "versus",
     # Hinglish
     "kya", "kiya", "kaun", "kab", "kahan", "kaise", "kyu", "kyun", "kitna", "kitne", "kitni", "batao",
     "bataye", "bataiye", "dikhao", "dikhaye", "sunao", "hai", "hain", "he", "tha", "the", "thi", "hua",
@@ -129,6 +129,7 @@ _STOPWORDS = {
     "को", "का", "की", "के", "से", "और", "या", "कोई", "खबर", "खबरें", "समाचार", "आज", "ताजा",
     "ताज़ा", "कल", "परसों", "मुझे", "चाहिए", "दीजिए", "रहा", "रही", "रहे", "जानना", "चाहते",
     "बारे", "वाला", "वाली", "वाले", "पर", "ने", "लिए", "इस", "उस", "से", "तथा", "ब्रेकिंग", "लाइव",
+    "अपडेट", "अपडेट्स", "न्यूज़", "न्यूज", "रिपोर्ट",
 }
 
 _HINGLISH_MARKERS = {
@@ -267,6 +268,15 @@ _CONCEPT_EXPANSIONS: dict[str, list[str]] = {
     "sport": ["खेल", "क्रिकेट", "मैच"],
     "khel": ["खेल", "क्रिकेट", "मैच", "sports", "cricket"],
     "cricket": ["क्रिकेट", "मैच", "टीम", "खेल", "cricket"],
+    "ind": ["भारत", "इंडिया", "टीम इंडिया", "india"],
+    "india": ["भारत", "इंडिया", "india"],
+    "sl": ["श्रीलंका", "sri lanka", "lanka"],
+    "sri": ["श्रीलंका", "sri lanka"],
+    "lanka": ["श्रीलंका", "lanka"],
+    "t20": ["टी20", "टी-20", "t20", "क्रिकेट"],
+    "odi": ["वनडे", "odi", "क्रिकेट"],
+    "ipl": ["आईपीएल", "ipl", "क्रिकेट"],
+    "match": ["मैच", "मुकाबला", "क्रिकेट"],
     "entertainment": ["मनोरंजन", "शो", "बिग बॉस", "फिल्म"],
     "manoranjan": ["मनोरंजन", "फिल्म", "शो"],
     "politics": ["सियासत", "राजनीति", "चुनाव", "संसद"],
@@ -890,7 +900,10 @@ class ArticleSearchEngine:
                     if matched_concepts < 1 or score < 0.75:
                         continue
                 else:
-                    if matched_concepts < 2 and not (title_concept_hits >= 1 and score >= 1.8):
+                    min_required = max(2, math.ceil(len(concept_groups) * 0.5))
+                    if matched_concepts < min_required and not (
+                        title_concept_hits >= 1 and score >= 1.8 and len(concept_groups) <= 3
+                    ):
                         continue
 
             if not raw_tokens or score >= 0.35 or matched_keywords > 0:

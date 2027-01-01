@@ -532,6 +532,61 @@ def test_pipeline_education_date_and_state_search_across_api_db_and_web():
     assert "2026-12-31" in captured_queries[0]
 
 
+def test_pipeline_google_gemini_query_skips_unrelated_db_update_articles_and_uses_web_search():
+    from app.llm_service import LLMService
+
+    settings = Settings(
+        _env_file=None,
+        tavily_api_key="tvly-test-key",
+        web_search_enabled=True,
+        llm_provider="anthropic",
+        anthropic_auth_token="sk-test",
+    )
+    unrelated_pm_art = normalize_article(
+        {
+            "id": 9200,
+            "title": "PM मोदी का बड़ा तोहफा, एक करोड़ महिलाओं के खाते में पहुंचे ₹10-10 हजार",
+            "description": "<p>उत्तर प्रदेश की महिलाओं के लिए योजना।</p><p>खबर अपडेट</p>",
+            "full_url": "https://rsamachar.com/national/news/9200",
+            "category": {"name": "राष्ट्रीय", "slug": "national"},
+        }
+    )
+
+    class StubDB(DatabaseService):
+        @property
+        def is_configured(self) -> bool:
+            return True
+
+        async def search_articles(self, query: str, **kwargs):
+            return [unrelated_pm_art]
+
+    class StubLLM(LLMService):
+        async def extract_search_keywords(self, query: str):
+            return "गूगल जेमिनी अपडेट न्यूज़ Google Gemini update"
+
+    pipeline = DataPipelineService(
+        settings=settings,
+        article_service=_StubArticleService(settings, live=[], remote=[]),
+        database_service=StubDB(settings),
+        web_search_service=_StubWebSearchService(
+            settings,
+            results=[
+                WebSearchResult(
+                    title="Google Gemini Latest Updates",
+                    url="https://example.com/gemini",
+                    snippet="Latest Google Gemini release highlights.",
+                    source="Web Search",
+                )
+            ],
+        ),
+        llm_service=StubLLM(settings),
+    )
+    res = asyncio.run(pipeline.retrieve("what is the google gemini latest news??", intent="search"))
+    assert res.tier == "google_search"
+    assert res.articles[0].title == "Google Gemini Latest Updates"
+
+
+
 
 
 
