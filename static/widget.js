@@ -364,7 +364,7 @@
           const url = art.full_url && art.full_url.trim() ? art.full_url.trim() : "https://rsamachar.com/";
           card.innerHTML = `
             <div class="card-title">${escapeHtml(art.title)}</div>
-            <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Read full story (${escapeHtml(url)}) ↗</a>
+            <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Read full story ↗</a>
           `;
           cardsWrap.appendChild(card);
         });

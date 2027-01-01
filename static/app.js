@@ -110,7 +110,7 @@ function createArticleCard(article) {
       <div class="article-title">${escapeHtml(article.title)}</div>
       <div class="article-summary">${escapeHtml(article.summary)}</div>
       <a class="article-link" href="${escapeHtml(articleUrl)}" target="_blank" rel="noopener noreferrer">
-        पूरा पढ़ें / Read More (${escapeHtml(articleUrl)}) ↗
+        पूरा पढ़ें / Read More ↗
       </a>
     </div>
   `;
