@@ -227,7 +227,7 @@ def create_mcp_server(
                 "configured": False,
                 "count": 0,
                 "results": [],
-                "error": "SERPER_API_KEY is not configured in .env.",
+                "error": "TAVILY_API_KEY / SERPER_API_KEY is not configured in .env.",
             }
 
         clamped_limit = max(1, min(int(max_results), 10))
@@ -265,9 +265,9 @@ def create_mcp_server(
             },
             "database": db_health,
             "google_search": {
-                "provider": "serper.dev",
-                "enabled": cfg.enable_web_search,
-                "configured": cfg.is_serper_configured,
+                "provider": "tavily" if cfg.tavily_api_key.strip() else "serper.dev",
+                "enabled": cfg.effective_web_search_enabled,
+                "configured": cfg.is_web_search_configured,
                 "last_error": web_svc.last_error,
             },
         }

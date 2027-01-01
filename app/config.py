@@ -30,7 +30,9 @@ class Settings(BaseSettings):
     sample_articles_path: Path = BASE_DIR / "data" / "sample_articles.json"
 
     enable_web_search: bool = True
+    web_search_enabled: bool | None = None
     web_search_max_results: int = 4
+    tavily_api_key: str = ""
     serper_api_key: str = ""
 
     # MySQL / MariaDB fallback database (Step 2)
@@ -92,9 +94,21 @@ class Settings(BaseSettings):
         return bool(self.effective_mysql_host and self.effective_mysql_database and self.effective_mysql_user)
 
     @property
+    def effective_web_search_enabled(self) -> bool:
+        """Return whether Step 3 web search is enabled (WEB_SEARCH_ENABLED or ENABLE_WEB_SEARCH)."""
+        if self.web_search_enabled is not None:
+            return self.web_search_enabled
+        return self.enable_web_search
+
+    @property
     def is_serper_configured(self) -> bool:
         """Return True when a Serper.dev Google Search API key is configured."""
         return bool(self.serper_api_key.strip())
+
+    @property
+    def is_web_search_configured(self) -> bool:
+        """Return True when Tavily or Serper web search API key is configured."""
+        return bool(self.tavily_api_key.strip() or self.serper_api_key.strip())
 
     llm_provider: Literal["auto", "anthropic", "openai", "gemini", "none"] = "auto"
     anthropic_base_url: str = "https://api.anthropic.com"

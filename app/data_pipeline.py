@@ -95,12 +95,30 @@ def _extract_requested_date(query: str) -> tuple[int, int, int] | None:
         return int(m.group(3)), int(m.group(2)), int(m.group(1))
     if m := _DMY_TEXT_DATE_RE.search(query):
         month = _MONTH_MAP[m.group(2).lower()]
-        year = int(m.group(3)) if m.group(3) else now.year
-        return year, month, int(m.group(1))
+        day = int(m.group(1))
+        if m.group(3):
+            year = int(m.group(3))
+        else:
+            year = now.year
+            try:
+                if datetime(year, month, day).date() > now.date():
+                    year -= 1
+            except ValueError:
+                pass
+        return year, month, day
     if m := _MDY_TEXT_DATE_RE.search(query):
         month = _MONTH_MAP[m.group(1).lower()]
-        year = int(m.group(3)) if m.group(3) else now.year
-        return year, month, int(m.group(2))
+        day = int(m.group(2))
+        if m.group(3):
+            year = int(m.group(3))
+        else:
+            year = now.year
+            try:
+                if datetime(year, month, day).date() > now.date():
+                    year -= 1
+            except ValueError:
+                pass
+        return year, month, day
     return None
 
 
@@ -514,14 +532,14 @@ class DataPipelineService:
         top_k: int,
     ) -> tuple[list[WebSearchResult], TierAttempt]:
         """Step 3: Query Serper.dev Google Search API when API & Database return no data."""
-        if not self.settings.enable_web_search:
+        if not self.settings.effective_web_search_enabled:
             return (
                 [],
                 TierAttempt(
                     tier="google_search",
                     status="skipped",
                     count=0,
-                    detail="Web search disabled via ENABLE_WEB_SEARCH=false",
+                    detail="Web search disabled via ENABLE_WEB_SEARCH / WEB_SEARCH_ENABLED",
                 ),
             )
 
@@ -534,7 +552,7 @@ class DataPipelineService:
                         tier="google_search",
                         status="skipped",
                         count=0,
-                        detail="SERPER_API_KEY is not configured",
+                        detail="TAVILY_API_KEY / SERPER_API_KEY is not configured",
                     ),
                 )
 
@@ -637,7 +655,7 @@ class DataPipelineService:
             )
             can_try_google = (
                 allow_google_search
-                and self.settings.enable_web_search
+                and self.settings.effective_web_search_enabled
                 and (
                     self.web_search_service.is_configured
                     or type(self.web_search_service) is not WebSearchService

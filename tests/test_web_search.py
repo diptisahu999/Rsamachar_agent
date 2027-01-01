@@ -93,3 +93,38 @@ def test_serper_only_requires_key_and_parses_google_results():
     assert results[0].source == "Google Answer"
     assert "78,500" in results[0].snippet
     assert results[1].published_at == "1 hour ago"
+
+
+def test_tavily_search_parses_answer_and_results():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={
+                "answer": "Claude Whiteboards is an interactive drawing and diagramming canvas feature.",
+                "results": [
+                    {
+                        "title": "Introducing Claude Whiteboards",
+                        "url": "https://example.com/claude-whiteboards",
+                        "content": "Create diagrams and sketches collaboratively.",
+                        "published_date": "2026-12-20",
+                    }
+                ],
+            },
+        )
+
+    svc = WebSearchService(
+        Settings(_env_file=None, web_search_enabled=True, tavily_api_key="tvly-test-key"),
+        transport=httpx.MockTransport(handler),
+    )
+    assert svc.is_configured is True
+    results = asyncio.run(svc.search("Claude Whiteboards", language="en", max_results=3))
+    assert captured["url"] == "https://api.tavily.com/search"
+    assert captured["body"]["api_key"] == "tvly-test-key"
+    assert len(results) == 2
+    assert "canvas feature" in results[0].snippet
+    assert results[1].published_at == "2026-12-20"
+

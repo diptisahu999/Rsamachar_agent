@@ -102,8 +102,9 @@ def parse_rss_items(xml_text: str, default_source: str = "Google News", max_resu
 
 
 class WebSearchService:
-    """Searches Google via Serper.dev Google Search API when API and Database return no data."""
+    """Searches the web via Tavily Search API or Serper.dev Google Search API when API and Database have no data."""
 
+    TAVILY_ENDPOINT = "https://api.tavily.com/search"
     SERPER_ENDPOINT = "https://google.serper.dev/search"
 
     def __init__(
@@ -117,8 +118,8 @@ class WebSearchService:
 
     @property
     def is_configured(self) -> bool:
-        """Return True when Serper.dev API key is present."""
-        return bool(self.settings.serper_api_key.strip())
+        """Return True when Tavily or Serper.dev API key is present."""
+        return bool(self.settings.tavily_api_key.strip() or self.settings.serper_api_key.strip())
 
     @staticmethod
     def _normalize_web_query(query: str) -> str:
@@ -141,22 +142,93 @@ class WebSearchService:
         language: LanguageCode = "en",
         max_results: int | None = None,
     ) -> list[WebSearchResult]:
-        """Search Google strictly using the Serper.dev Google Search API."""
+        """Search web using Tavily (if configured) or Serper.dev Google Search API."""
         limit = max_results or self.settings.web_search_max_results
         cleaned = self._normalize_web_query(query)
         if not cleaned:
             return []
 
         if not self.is_configured:
-            self.last_error = "SERPER_API_KEY is not configured"
-            logger.warning("Serper Google Search skipped: SERPER_API_KEY is not set.")
+            self.last_error = "TAVILY_API_KEY / SERPER_API_KEY is not configured"
+            logger.warning("Web search skipped: neither TAVILY_API_KEY nor SERPER_API_KEY is set.")
             return []
 
-        results = await self._search_serper(cleaned, language=language, max_results=limit)
+        results: list[WebSearchResult] = []
+        if self.settings.tavily_api_key.strip():
+            results = await self._search_tavily(cleaned, max_results=limit)
+        if not results and self.settings.serper_api_key.strip():
+            results = await self._search_serper(cleaned, language=language, max_results=limit)
+
         if results and not any(_RATE_SIGNAL_RE.search(r.snippet) for r in results):
             await self._enrich_with_page_excerpts(results[:2], cleaned)
 
         return results
+
+    async def _search_tavily(self, query: str, max_results: int = 4) -> list[WebSearchResult]:
+        """Query live web/news search via Tavily Search API."""
+        try:
+            async with httpx.AsyncClient(
+                timeout=max(15.0, self.settings.request_timeout_seconds),
+                transport=self._transport,
+            ) as client:
+                resp = await client.post(
+                    self.TAVILY_ENDPOINT,
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "api_key": self.settings.tavily_api_key.strip(),
+                        "query": query,
+                        "search_depth": "basic",
+                        "include_answer": False,
+                        "max_results": max_results,
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+        except Exception as exc:
+            err_msg = str(exc) or repr(exc)
+            self.last_error = err_msg
+            logger.warning("Tavily web search failed: %s", err_msg)
+            return []
+
+        self.last_error = None
+        results: list[WebSearchResult] = []
+        raw_items = data.get("results") or []
+        answer_text = str(data.get("answer") or "").strip()
+        if answer_text:
+            first_url = (
+                str(raw_items[0].get("url") or "").strip()
+                if raw_items and isinstance(raw_items[0], dict)
+                else ""
+            ) or "https://www.google.com/search?q=" + query
+            results.append(
+                WebSearchResult(
+                    title=f"{query} — Web Answer",
+                    url=first_url,
+                    snippet=answer_text,
+                    source="Web Search",
+                )
+            )
+
+        for item in raw_items:
+            if len(results) >= max_results:
+                break
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            url = str(item.get("url") or "").strip()
+            snippet = _clean_snippet(item.get("content") or item.get("snippet") or "")
+            pub_date = str(item.get("published_date") or "").strip()
+            if title and url:
+                results.append(
+                    WebSearchResult(
+                        title=title,
+                        url=url,
+                        snippet=snippet or title,
+                        source="Web Search",
+                        published_at=pub_date,
+                    )
+                )
+        return results[:max_results]
 
     async def _enrich_with_page_excerpts(self, results: list[WebSearchResult], query: str) -> None:
         """Fetch top direct publisher pages briefly to extract figures/prices if snippets lacked them."""

@@ -136,7 +136,7 @@ def create_app(
             llm_last_error=llm_svc.last_error,
             db_configured=db_svc.is_configured,
             db_connected=db_connected,
-            serper_configured=cfg.is_serper_configured,
+            serper_configured=cfg.is_web_search_configured,
         )
 
     @app.get("/api/articles", response_model=list[ArticleCard])
@@ -217,7 +217,7 @@ def create_app(
             llm_last_error=llm_svc.last_error,
             db_configured=db_svc.is_configured,
             db_connected=db_connected,
-            serper_configured=cfg.is_serper_configured,
+            serper_configured=cfg.is_web_search_configured,
         )
 
     async def _prepare_chat_context(payload: ChatRequest) -> dict:

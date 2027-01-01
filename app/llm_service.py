@@ -53,23 +53,22 @@ class LLMService:
     ) -> tuple[str, str]:
         if articles:
             is_web = any(a.id < 0 for a in articles)
-            system_prompt = self._build_system_prompt(language, has_articles=True)
+            system_prompt = self._build_system_prompt(language, has_articles=True, is_web=is_web)
             context_block = self._format_articles_context(articles)
             label = "Live Web Search Context" if is_web else "Rsamachar Articles Context"
             user_prompt = (
                 f"User Question: {query}\n\n"
                 f"{label}:\n{context_block}\n\n"
                 "Give a direct, concise, factual answer using ONLY the context above (including exact rates, dates, "
-                "numbers, and source names when available). Do not mention internal feed searches or missing articles."
+                "numbers, and source names when available). Do not mention internal feed searches, Rsamachar restrictions, or missing articles."
             )
             return system_prompt, user_prompt
 
-        system_prompt = self._build_system_prompt(language, has_articles=False)
+        system_prompt = self._build_system_prompt(language, has_articles=False, is_web=False)
         user_prompt = (
             f"User Question: {query}\n\n"
-            "Give a helpful, concise, polite answer directly addressing the user's question. "
-            "Never mention internal feeds, missing database access, or phrases like 'I don't have access to live/real-time updates'. "
-            "If specific live figures are unavailable, briefly invite the user to ask about a specific topic or Rsamachar category without fabricating numbers."
+            "Give a helpful, concise, direct answer to the user's question. "
+            "Never mention internal feeds, missing database access, or say you are only focused on Rsamachar."
         )
         return system_prompt, user_prompt
 
@@ -205,25 +204,36 @@ class LLMService:
             await task
 
     @staticmethod
-    def _build_system_prompt(language: LanguageCode, has_articles: bool = True) -> str:
+    def _build_system_prompt(
+        language: LanguageCode,
+        has_articles: bool = True,
+        is_web: bool = False,
+    ) -> str:
         lang_instruction = {
             "hi": "You MUST reply ONLY in clear, natural Hindi (Devanagari script), even if the user's question or previous messages are in English.",
             "en": "You MUST reply ONLY in clear, concise English, translating any Hindi article content if needed.",
             "hinglish": "You MUST reply ONLY in natural, friendly Hinglish (Hindi written in Roman/Latin script), even if the user's question or previous messages are in English or Devanagari.",
         }[language]
+        if has_articles and is_web:
+            return (
+                "You are a helpful, accurate AI assistant. "
+                "Answer the user's question directly and concisely using the provided live web search results. "
+                f"{lang_instruction} "
+                "Do not say you are restricted to Rsamachar or refuse non-Rsamachar topics."
+            )
         if has_articles:
             return (
-                "You are the Rsamachar (आरसमाचार) AI News Assistant. "
-                "You answer user questions strictly based on the provided Rsamachar news articles. "
+                "You are the Rsamachar AI News Assistant. "
+                "You answer user questions strictly based on the provided news articles. "
                 f"{lang_instruction} "
                 "Keep answers concise, well-structured, and factual."
             )
         return (
-            "You are the Rsamachar (आरसमाचार) AI Assistant. "
-            "Provide a helpful, polite, concise response to the user's question. "
+            "You are a helpful, knowledgeable AI assistant. "
+            "Answer the user's question directly, accurately, and concisely. "
             f"{lang_instruction} "
-            "Never say 'I don't have access to live, real-time updates' or refer to internal feeds, APIs, or databases. "
-            "Do not fabricate unverified news headlines or numbers; if needed, suggest specific Rsamachar topics or categories the user can explore."
+            "Never say 'I don't have access to live, real-time updates', never say you are only focused on Rsamachar, "
+            "and never refer to internal feeds, APIs, or databases."
         )
 
     @staticmethod
