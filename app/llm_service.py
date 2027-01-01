@@ -63,7 +63,8 @@ class LLMService:
                 f"User Question: {query}\n\n"
                 f"{label}:\n{context_block}\n\n"
                 "Give a direct, concise, factual answer using the context above (including exact rates, dates, "
-                "and numbers when available). Do not complain about mixed search results, date ambiguity, internal feed searches, or missing articles."
+                "and numbers when available). Never mention 'the search results returned', mixed search results, "
+                "date ambiguity, internal feed searches, or missing articles."
             )
             return system_prompt, user_prompt
 
@@ -131,6 +132,34 @@ class LLMService:
                 return None
             cleaned = " ".join(part.strip() for part in (text or "").replace("\n", ",").split(",") if part.strip())
             return cleaned[:120] or None
+        except Exception:
+            return None
+
+    async def rewrite_web_search_query(self, query: str) -> str | None:
+        """Convert a typo-filled or conversational question into a clean web search query with current date context."""
+        provider = self.active_provider()
+        if not provider or not query.strip():
+            return None
+        today_str = datetime.now().strftime("%B %d, %Y")
+        system_prompt = (
+            f"Today's date is {today_str}. Rewrite the user's question into one clean, concise Google search query "
+            "(fixing any spelling typos, translating Hinglish/Hindi if helpful, and resolving relative dates like "
+            "'last month', 'this week', or 'today' using today's date). Return ONLY the search query text, nothing else."
+        )
+        user_prompt = query.strip()
+        try:
+            if provider == "anthropic":
+                text = await self._call_anthropic(system_prompt, user_prompt, [])
+            elif provider == "openai_compatible":
+                text = await self._call_openai_compatible(system_prompt, user_prompt, [])
+            elif provider == "gemini":
+                text = await asyncio.to_thread(self._call_gemini, system_prompt, user_prompt, [])
+            elif provider == "openai":
+                text = await asyncio.to_thread(self._call_openai, system_prompt, user_prompt, [])
+            else:
+                return None
+            cleaned = " ".join((text or "").strip().strip('"\'').split())
+            return cleaned[:140] or None
         except Exception:
             return None
 

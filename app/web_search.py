@@ -8,6 +8,7 @@ import logging
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -123,8 +124,36 @@ class WebSearchService:
 
     @staticmethod
     def _normalize_web_query(query: str) -> str:
-        """Fix common typos and expand Hinglish category terms for better Google Search results."""
+        """Fix common typos, resolve relative month/year phrases, and expand Hinglish terms for web search."""
         cleaned = _PRICE_TYPO_RE.sub(r"\1 price", query.strip())
+        cleaned = re.sub(r"\brela?ised\b|\brelesed\b", "released", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\blateast\b", "latest", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\b(brenking|breking|braking)\b", "breaking", cleaned, flags=re.IGNORECASE)
+
+        now = datetime.now()
+        first_of_this_month = now.replace(day=1)
+        last_month_dt = first_of_this_month - timedelta(days=1)
+        this_month_str = now.strftime("%B %Y")
+        last_month_str = last_month_dt.strftime("%B %Y")
+        cleaned = re.sub(
+            r"\b(last\s+month|pichle\s+mahine)\b|पिछले\s+महीने",
+            last_month_str,
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(
+            r"\b(this\s+month|is\s+mahine)\b|इस\s+महीने",
+            this_month_str,
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        cleaned = re.sub(
+            r"\b(last\s+year|pichle\s+saal)\b|पिछले\s+साल",
+            str(now.year - 1),
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+
         low = cleaned.lower()
         hinglish_web_map = {
             "khel": "India sports cricket news",

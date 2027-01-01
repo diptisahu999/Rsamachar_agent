@@ -595,6 +595,16 @@ class DataPipelineService:
             elif date_iso not in web_query:
                 web_query = f"{web_query} {date_iso}"
 
+        if (
+            self.llm_service is not None
+            and type(self.llm_service).__name__ == "LLMService"
+            and type(self.web_search_service) is WebSearchService
+            and self.llm_service.active_provider()
+        ):
+            rewritten_web = await self.llm_service.rewrite_web_search_query(web_query)
+            if rewritten_web:
+                web_query = rewritten_web
+
         results = await self.web_search_service.search(
             query=web_query,
             language=language,

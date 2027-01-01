@@ -128,3 +128,13 @@ def test_tavily_search_parses_answer_and_results():
     assert "canvas feature" in results[0].snippet
     assert results[1].published_at == "2026-12-20"
 
+
+def test_normalize_web_query_fixes_typos_and_relative_month():
+    from datetime import datetime, timedelta
+
+    last_month = (datetime.now().replace(day=1) - timedelta(days=1)).strftime("%B %Y")
+    norm = WebSearchService._normalize_web_query("in which movie is relaised in last month")
+    assert "released" in norm
+    assert last_month in norm
+
+
